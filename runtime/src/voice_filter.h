@@ -56,3 +56,10 @@ struct VoiceKey {
         open += ((held ? share : 0.f) - open) * .002f; dice = dice * 1664525u + 1013904223u; const float noise = (float)(int)dice / 2147483648.f; float y = t(s(noise)) * .028f * open; if (at >= tone) return y;
         const float g = std::min({ 1.f, (float)at / 48, (float)(tone - at) / 240 }) * (at * 27 % 48000 < 29760 ? 1.f : .25f); low += 940.f / 48000; high += 2060.f / 48000; low -= (float)(int)low; high -= (float)(int)high; at++;
         return y + tanhf((low < .5f ? .5f : -.5f) + (high < .5f ? .6f : -.6f) + noise * .5f) * .07f * g; } };
+// Many voices at once, two channels. Together they are never louder than MOST, or than the loudest of them by itself (`one`, its peak in this piece), and never above full scale. So a single voice passes untouched up to there.
+// The gain falls in the 1 ms before a peak and comes back within half a second, and much faster for who goes on alone
+struct VoiceCrowd {
+    static constexpr float MOST = .9f; float gain = 1; std::vector<float> g;
+    void operator()(float* x, int frames, float one, bool alone = false) {
+        const float most = std::min(1.f, std::max(MOST, one * 1.0001f)), back = alone ? 1e-3f : 1.5e-4f; g.resize((size_t)frames); float next = 1; for (int k = frames - 1; k >= 0; k--) { const float a = std::max(fabsf(x[k * 2]), fabsf(x[k * 2 + 1])); next = std::min(a > most ? most / a : 1.f, next + 1.f / 48); g[(size_t)k] = next; }
+        for (int k = 0; k < frames; k++) { gain = std::min(g[(size_t)k], gain + (1 - gain) * back + 1e-6f); if (gain < 1) { x[k * 2] *= gain; x[k * 2 + 1] *= gain; } } } };
