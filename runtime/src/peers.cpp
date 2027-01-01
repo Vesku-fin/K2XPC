@@ -37,7 +37,7 @@ bool peers_can(int n, const char* f, int v) { std::lock_guard g(lock); const aut
 // ways: {the game's number, {the server's, the name}} of the others, made anew every tick. One that is missing or there twice is left out: nothing is sent to such a player, and nothing of theirs is taken
 static std::map<int, Way> ways;
 bool peers_pass(const std::vector<PeerWho>& to, const std::string& m) {
-    if (m.size() > 400) return false; std::vector<int> l; { std::lock_guard g(lock); for (auto& t : to) if (const auto i = ways.find(t.player); i != ways.end() && i->second.name == t.name) l.push_back(i->second.id); } if (l.empty()) return false;
+    if (m.size() > 400) return false; std::vector<int> l; { std::lock_guard g(lock); for (auto& t : to) if (const auto i = ways.find(t.player); i != ways.end() && i->second.name == t.name) l.push_back(i->second.id); } if (l.empty()) return false; if (m.empty()) return net_match_send(m);
     const int top = *std::max_element(l.begin(), l.end()); std::string in((size_t)top / 8 + 2, '\0'); in[0] = (char)(top / 8 + 1); for (int t : l) in[1 + (size_t)t / 8] |= (char)(1 << (t % 8));
     in += m; std::string b(1, (char)4); b += (char)in.size(); b += (char)(in.size() >> 8); return net_match_send(b + in); }
 bool peers_own(const char* d, size_t n) { if (n < 5 || d[0] != 4) return false; const size_t at = 4 + (size_t)(u8)d[3]; if (n < at + 4) return false; bool own = !memcmp(d + at, GREETING.data(), 4); for (auto& [kind, heard] : listeners) own |= !memcmp(d + at, kind.data(), 4); return own; }

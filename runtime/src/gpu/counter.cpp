@@ -14,6 +14,7 @@
 #include "notice.h"
 #include "memory.h"
 #include "pipeline.h"
+#include "voice_sign.h"
 #include "../gcm.h"
 #include "../port_settings.h"
 #include <algorithm>
@@ -46,7 +47,8 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
     if (!ms.empty()) { std::vector<double> s = ms; std::sort(s.begin(), s.end()); med = s[s.size() / 2]; worst = s.back(); const size_t k = std::max<size_t>(1, s.size() / 100); double t = 0; for (size_t i = 0; i < k; i++) t += s[s.size() - 1 - i]; low = 1000.0 * k / t; }
     if (newer && now - newer > 1000000000ull) fps = avg = 0; // standing still (a pause)
 
-    const float u = std::max(lines, 360u) / 1080.f; const bool full = mode == 2; const float top_h = mode ? (full ? 104.f : 50.f) : 0; const u32 w = (u32)std::lround((full ? 236 : who.empty() ? 132 : 170) * u), h = (u32)std::lround((top_h + (who.empty() ? 0 : 8 + 18 * (float)who.size())) * u);
+    const float u = std::max(lines, 360u) / 1080.f; const bool full = mode == 2; const float top_h = mode ? (full ? 104.f : 50.f) : 0; const float sign = who.own ? 60 : 0, sign_y = mode && who.own ? top_h + 4 : 0, names_y = who.own ? sign_y + sign + 4 : top_h; const size_t names = who.names.size(); // from above: the counter, the sign, the names
+    const u32 w = (u32)std::lround((full ? 236 : names ? 170 : mode ? 132 : 60) * u), h = (u32)std::lround((names ? names_y + 8 + 18 * (float)names : who.own ? sign_y + sign : top_h) * u);
 #ifdef _WIN32
     static Com<IWICImagingFactory> wic; static Com<ID2D1Factory> d2d; static Com<IDWriteFactory> dw; static Com<IDWriteTextFormat> big, label; static float made_for = 0;
     if (!wic.p) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put())); D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.put()); DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw.put()); }
@@ -69,8 +71,9 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
 #endif
     auto num = [](double v, int digits) { wchar_t t[32]; swprintf(t, 32, L"%.*f", digits, v); return std::wstring(t); };
     const u32 WHITE = 0xE8E8E2, GREY = 0x96968F, RED = 0xB21C16;
-    box(0, 0, (float)w, (float)h, 0x0A0B0C, 0.62f); box(0, 0, 40 * u, 2.5f * u, RED, 1); box(0, 2.5f * u, (float)w, 3.5f * u, 0x5A5A55, 0.35f);
-    for (size_t i = 0; i < who.size(); i++) { const float y = (top_h + 5 + 18 * (float)i) * u; box(9 * u, y + 5 * u, 16 * u, y + 12 * u, who[i].second ? RED : 0xCDCDC8, 1); text(who[i].first, LABEL, 24 * u, y, w - 6 * u, WHITE, LEFT); }
+    auto back = [&](float y0, float y1) { box(0, y0, (float)w, y1, 0x0A0B0C, 0.62f); box(0, y0, 40 * u, y0 + 2.5f * u, RED, 1); box(0, y0 + 2.5f * u, (float)w, y0 + 3.5f * u, 0x5A5A55, 0.35f); };
+    if (mode) back(0, who.empty() ? (float)h : top_h * u); if (names) back(names_y * u, (float)h);
+    for (size_t i = 0; i < names; i++) { const float y = (names_y + 5 + 18 * (float)i) * u; box(9 * u, y + 5 * u, 16 * u, y + 12 * u, 0xCDCDC8, 1); text(who.names[i], LABEL, 24 * u, y, w - 6 * u, WHITE, LEFT); }
     if (mode) {
     // the frame rate, large; beside it FPS and the frame time
     text(fps ? num(fps, 0) : L"--", BIG, 6 * u, 5 * u, 74 * u, WHITE, RIGHT);
@@ -81,7 +84,7 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
         text(L"1% LOW", LABEL, 136 * u, 11 * u, 188 * u, GREY, LEFT); text(low ? num(low, 0) : L"--", LABEL, 180 * u, 11 * u, 228 * u, WHITE, RIGHT);
         text(L"MAX", LABEL, 136 * u, 27 * u, 188 * u, GREY, LEFT); text(worst ? num(worst, 1) + L" MS" : L"--", LABEL, 170 * u, 27 * u, 228 * u, WHITE, RIGHT);
         // the time of each of the last frames, newest at the right; the top line is twice the usual time, longer ones are red and cut off
-        const float gx0 = 8 * u, gx1 = w - 8 * u, gy0 = 52 * u, gy1 = h - 8 * u; box(gx0, gy0, gx1, gy1, 0x000000, 0.35f); box(gx0, gy0 + (gy1 - gy0) / 2 - 0.5f * u, gx1, gy0 + (gy1 - gy0) / 2 + 0.5f * u, 0x5A5A55, 0.6f);
+        const float gx0 = 8 * u, gx1 = w - 8 * u, gy0 = 52 * u, gy1 = (top_h - 8) * u; box(gx0, gy0, gx1, gy1, 0x000000, 0.35f); box(gx0, gy0 + (gy1 - gy0) / 2 - 0.5f * u, gx1, gy0 + (gy1 - gy0) / 2 + 0.5f * u, 0x5A5A55, 0.6f);
         const float bar = 2 * u; const u32 bars = (u32)((gx1 - gx0) / bar); const double top = std::max(2 * med, 1.0);
         for (u32 k = 0; k < bars && k < ms.size(); k++) { const double m = ms[k]; const float x1 = gx1 - k * bar, hgt = (float)std::min(m / top, 1.0) * (gy1 - gy0); const bool spike = m > 1.5 * med; box(x1 - bar + 0.5f * u, gy1 - hgt, x1, gy1, spike ? RED : 0xCDCDC8, spike ? 1.f : 0.8f); }
     }
@@ -91,11 +94,12 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
 #else
     Panel p; p.w = w; p.h = h; p.px = std::move(c.px);
 #endif
+    if (who.own) voice_sign(p.px, (int)w, (int)h, (float)w - std::round(sign * u), std::round(sign_y * u), std::round(sign * u), who.own);
     std::lock_guard g(panel_lock); p.serial = panel.serial + 1; panel = std::move(p);
 }
 static void painter() {
     SetThreadDescription(GetCurrentThread(), L"fps counter"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    for (;;) { const int mode = port_settings().counter; const u32 lines = present_height.load(); Voices (*const f)() = voices_shown; const Voices who = f ? f() : Voices(); if ((mode || !who.empty()) && lines) draw_panel(mode, lines, who); voices = !who.empty(); Sleep(f ? 100 : mode ? 250 : 500); }
+    for (;;) { const int mode = port_settings().counter; const u32 lines = present_height.load(); Voices (*const f)() = voices_shown; const Voices who = f ? f() : Voices(); if ((mode || !who.empty()) && lines) draw_panel(mode, lines, who); voices = !who.empty(); Sleep(f ? 50 : mode ? 250 : 500); }
 }
 static std::atomic<bool> told{ false }; static void note(u64 now) { const u32 k = flip_n.load(std::memory_order_relaxed); flips[k % RING].store(now, std::memory_order_relaxed); flip_n.store(k + 1, std::memory_order_release); }
 void counter_shown(u64 at) { told = true; note(at); }

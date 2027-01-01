@@ -151,6 +151,7 @@ Tunnel* tunnel_to(const std::string& address, const std::string& text, std::stri
     std::string hash; u16 port; if (!tunnel_text(text, hash, port)) { wrong = "The server's tunnel key is not complete. Ask the host for a new invitation."; return nullptr; } if (address.empty()) { wrong = "No address is set for the server."; return nullptr; }
     static const bool ok = [] { WSADATA w; return !WSAStartup(MAKEWORD(2, 2), &w); }(); if (!ok) { wrong = BY_SYSTEM("Windows sockets do not start.", "The network cannot be used."); return nullptr; }
     std::lock_guard g(all_lock); Tunnel*& t = all[address + ' ' + hash + ':' + std::to_string(port)]; if (!t) { t = new Tunnel; t->host = address; t->hash = hash; t->port = port; } wrong.clear(); return t; }
+bool tunnel_ready(Tunnel* t) { { std::lock_guard g(t->lock); if (!t->session) return false; } return GetTickCount64() - t->ear.last < 13000; } // the server says something every 10 s
 bool tunnel_interrupted(Tunnel* t) { return t->ear.interrupted(GetTickCount64()); }
 int tunnel_delay(const std::string& address, const std::string& text) { std::string none; Tunnel* t = tunnel_to(address, text, none); if (!t) return -1; std::lock_guard g(t->lock); return t->took.empty() ? -1 : *std::min_element(t->took.begin(), t->took.end()); }
 std::string tunnel_error(Tunnel* t) { std::lock_guard g(t->lock); return t->wrong; }

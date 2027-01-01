@@ -3,7 +3,6 @@
 namespace rsx { void notice_online(const char* text); }
 #include <atomic>
 #include <string>
-#include <utility>
 #include <vector>
-// Who is talking (voice.cpp), shown under the FPS counter or in its place: {text, red: this player's own microphone}. Null, or an empty list: nothing. Any thread
-namespace rsx { using Voices = std::vector<std::pair<std::wstring, bool>>; extern std::atomic<Voices (*)()> voices_shown; }
+// Who is talking (voice.cpp), shown under the FPS counter or in its place. own: the sign for this player's microphone (voice_sign.h), 0 none. Null, or empty: nothing. Any thread
+namespace rsx { struct Voices { int own = 0; std::vector<std::wstring> names; bool empty() const { return !own && names.empty(); } }; extern std::atomic<Voices (*)()> voices_shown; }

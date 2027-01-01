@@ -240,7 +240,7 @@ static void stranger(const sockaddr_in& h) { static std::set<u32> told; const u3
 // Messages of our own between the copies in a match (peers.cpp) go the way of the game's own datagrams for it: the server has a port of its own, 50000 and up, for each player of a match
 static std::mutex match_lock; static u32 match_sock; static sockaddr_in match_to; // no time limit: while nobody moves the game itself sends nothing for many seconds
 static void match_way(u32 id, u16 port, const sockaddr_in& h) { if (port < 50000 || port >= 51000) return; tunnel_unkept = peers_own; /* what somebody said must not be sent later */ std::lock_guard g(match_lock); match_sock = id; match_to = h; }
-bool net_match_send(const std::string& d) { u32 id; sockaddr_in to; { std::lock_guard g(match_lock); if (!match_sock) return false; id = match_sock; to = match_to; } std::lock_guard g(lock); auto i = socks.find(id); return i != socks.end() && i->second.type == 2 && ::sendto(i->second.s, d.data(), (int)d.size(), 0, (sockaddr*)&to, sizeof to) == (int)d.size(); }
+bool net_match_send(const std::string& d) { u32 id; sockaddr_in to; { std::lock_guard g(match_lock); if (!match_sock) return false; id = match_sock; to = match_to; } if (u16 port = ntohs(to.sin_port); ntohl(to.sin_addr.s_addr) == 0x7F000001) if (Tunnel* const t = tunnel_from(port, false, port); t && !tunnel_ready(t)) return false; std::lock_guard g(lock); auto i = socks.find(id); return i != socks.end() && i->second.type == 2 && (d.empty() || ::sendto(i->second.s, d.data(), (int)d.size(), 0, (sockaddr*)&to, sizeof to) == (int)d.size()); }
 static bool datagram_here(SOCKET s) {
     std::lock_guard g(datagrams); const timeval now{};
     for (int i = 0; i < FLOOD; i++) {
