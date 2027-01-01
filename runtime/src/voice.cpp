@@ -217,16 +217,12 @@ void voice_mix(float* bus, int frames) {
     if (say) { static u64 at; if (ms() - at > 5000) { at = ms(); std::vector<Who> all; Who me_; { std::lock_guard g(lock); all = others; me_ = me; } for (auto& w : all) kz_log("voice: player %d voice %d side %s at %.1f %.1f, this one %d at %.1f %.1f", w.number, (int)peers_can(w.number, "voice", VOICE), w.side == Who::HGH ? "HGH" : w.side == Who::ISA ? "ISA" : "none", w.x, w.y, me_.number, me_.x, me_.y); kz_log("voice: on %d, %zu others, talking %d, sent %u, got %u, missing %u, late %u", (int)on, all.size(), (int)talking, sent_packets.load(), got_packets.load(), lost_packets.load(), late_packets.load()); } }
 }
 
-static rsx::Voices shown() { // on the screen: the own microphone, and who of the own side is heard. Not the enemies': a voice behind a wall is enough
-    rsx::Voices r; if (!hear) return r; r.own = own_fresh() ? own.load() : 0;
-    std::vector<int> n; { std::lock_guard g(hearing); for (auto& [k, s] : speakers) if (s->playing && s->left + s->right > .02f) n.push_back(k); } std::lock_guard g(lock);
-    for (auto& w : others) if (together(w, me) && r.names.size() < 5) for (int k : n) if (k == w.number) { std::wstring s(w.name.size(), L'?'); const int c = MultiByteToWideChar(CP_UTF8, 0, w.name.data(), (int)w.name.size(), s.data(), (int)s.size()); s.resize((size_t)std::max(0, c)); r.names.push_back(s); }
-    return r; }
+static int shown() { return hear && own_fresh() ? own.load() : 0; } // on the screen. Who else talks is heard, and MUTE PLAYERS has whoever was heard last at the top
 
 // ---- the microphone
 static VoiceSettings chosen;                                             // userdata/voice.txt; the microphone's thread
 static void offer() { peers_offer("voice", VOICE, hear); peers_offer("radio", RADIO, hear); peers_offer("mic", 1, on); peers_offer("key", 1, hear); if (hear) peers_offer("me", me_number(), true); } // the last one stays: with it the others know which greeting of ours is the newer one
-static void take(VoiceSettings::State s) { on = s == VoiceSettings::ON; if (on) used = true; hear = s != VoiceSettings::OFF; if (!hear) epoch++; /* nothing of now is heard when it is switched on again. In this order: voice_heard looks at both */ rsx::voices_shown = hear ? shown : nullptr; }
+static void take(VoiceSettings::State s) { on = s == VoiceSettings::ON; if (on) used = true; hear = s != VoiceSettings::OFF; if (!hear) epoch++; /* nothing of now is heard when it is switched on again. In this order: voice_heard looks at both */ rsx::voice_shown = hear ? shown : nullptr; }
 // One line in the log when a match ends (or its next round is loaded, or the program ends): enough to see afterwards why somebody was not heard. No names, no addresses
 static std::mutex tally_lock; static bool counting = false; static size_t most, most_hear, most_mic; static u32 opened; static u64 last_in;
 static void tell_match() { // under tally_lock

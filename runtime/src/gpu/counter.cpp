@@ -30,14 +30,14 @@
 #pragma comment(lib, "windowscodecs.lib")
 
 namespace rsx {
-std::atomic<Voices (*)()> voices_shown{ nullptr }; static std::atomic<bool> voices{ false }; // some are to be shown
+std::atomic<int (*)()> voice_shown{ nullptr }; static std::atomic<bool> signs{ false }; // one is to be shown
 static constexpr u32 RING = 1024; static std::atomic<u64> flips[RING]; static std::atomic<u32> flip_n{ 0 }; // flip times, ns
 struct Panel { std::vector<u8> px; u32 w = 0, h = 0; u64 serial = 0; }; static std::mutex panel_lock; static Panel panel; static std::atomic<bool> running{ false };
 #ifdef _WIN32
 template <class T> struct Com { T* p = nullptr; ~Com() { if (p) p->Release(); } T** put() { return &p; } T* operator->() const { return p; } };
 #endif
 
-static void draw_panel(int mode, u32 lines, const Voices& who) {
+static void draw_panel(int mode, u32 lines, int own) {
     // the frames of the last 3 seconds
     const u32 n = flip_n.load(); std::vector<double> ms; const u64 now = gcm_time_ns(); u64 newer = 0;
     for (u32 k = 0; k + 1 < std::min(n, RING); k++) { const u64 a = flips[(n - 1 - k) % RING], b = flips[(n - 2 - k) % RING]; if (!a || !b || a <= b || now - b > 3000000000ull) break; ms.push_back((a - b) / 1e6); if (!k) newer = a; }
@@ -47,8 +47,8 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
     if (!ms.empty()) { std::vector<double> s = ms; std::sort(s.begin(), s.end()); med = s[s.size() / 2]; worst = s.back(); const size_t k = std::max<size_t>(1, s.size() / 100); double t = 0; for (size_t i = 0; i < k; i++) t += s[s.size() - 1 - i]; low = 1000.0 * k / t; }
     if (newer && now - newer > 1000000000ull) fps = avg = 0; // standing still (a pause)
 
-    const float u = std::max(lines, 360u) / 1080.f; const bool full = mode == 2; const float top_h = mode ? (full ? 104.f : 50.f) : 0; const float sign = who.own ? 60 : 0, sign_y = mode && who.own ? top_h + 4 : 0, names_y = who.own ? sign_y + sign + 4 : top_h; const size_t names = who.names.size(); // from above: the counter, the sign, the names
-    const u32 w = (u32)std::lround((full ? 236 : names ? 170 : mode ? 132 : 60) * u), h = (u32)std::lround((names ? names_y + 8 + 18 * (float)names : who.own ? sign_y + sign : top_h) * u);
+    const float u = std::max(lines, 360u) / 1080.f; const bool full = mode == 2; const float top_h = mode ? (full ? 104.f : 50.f) : 0; const float sign = own ? 60 : 0, sign_y = mode && own ? top_h + 4 : 0; // below the counter
+    const u32 w = (u32)std::lround((full ? 236 : mode ? 132 : 60) * u), h = (u32)std::lround((own ? sign_y + sign : top_h) * u);
 #ifdef _WIN32
     static Com<IWICImagingFactory> wic; static Com<ID2D1Factory> d2d; static Com<IDWriteFactory> dw; static Com<IDWriteTextFormat> big, label; static float made_for = 0;
     if (!wic.p) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put())); D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.put()); DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)dw.put()); }
@@ -71,10 +71,8 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
 #endif
     auto num = [](double v, int digits) { wchar_t t[32]; swprintf(t, 32, L"%.*f", digits, v); return std::wstring(t); };
     const u32 WHITE = 0xE8E8E2, GREY = 0x96968F, RED = 0xB21C16;
-    auto back = [&](float y0, float y1) { box(0, y0, (float)w, y1, 0x0A0B0C, 0.62f); box(0, y0, 40 * u, y0 + 2.5f * u, RED, 1); box(0, y0 + 2.5f * u, (float)w, y0 + 3.5f * u, 0x5A5A55, 0.35f); };
-    if (mode) back(0, who.empty() ? (float)h : top_h * u); if (names) back(names_y * u, (float)h);
-    for (size_t i = 0; i < names; i++) { const float y = (names_y + 5 + 18 * (float)i) * u; box(9 * u, y + 5 * u, 16 * u, y + 12 * u, 0xCDCDC8, 1); text(who.names[i], LABEL, 24 * u, y, w - 6 * u, WHITE, LEFT); }
     if (mode) {
+    box(0, 0, (float)w, own ? top_h * u : (float)h, 0x0A0B0C, 0.62f); box(0, 0, 40 * u, 2.5f * u, RED, 1); box(0, 2.5f * u, (float)w, 3.5f * u, 0x5A5A55, 0.35f);
     // the frame rate, large; beside it FPS and the frame time
     text(fps ? num(fps, 0) : L"--", BIG, 6 * u, 5 * u, 74 * u, WHITE, RIGHT);
     text(L"FPS", LABEL, 80 * u, 11 * u, 130 * u, GREY, LEFT);
@@ -94,19 +92,19 @@ static void draw_panel(int mode, u32 lines, const Voices& who) {
 #else
     Panel p; p.w = w; p.h = h; p.px = std::move(c.px);
 #endif
-    if (who.own) voice_sign(p.px, (int)w, (int)h, (float)w - std::round(sign * u), std::round(sign_y * u), std::round(sign * u), who.own);
+    if (own) voice_sign(p.px, (int)w, (int)h, (float)w - std::round(sign * u), std::round(sign_y * u), std::round(sign * u), own);
     std::lock_guard g(panel_lock); p.serial = panel.serial + 1; panel = std::move(p);
 }
 static void painter() {
     SetThreadDescription(GetCurrentThread(), L"fps counter"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    for (;;) { const int mode = port_settings().counter; const u32 lines = present_height.load(); Voices (*const f)() = voices_shown; const Voices who = f ? f() : Voices(); if ((mode || !who.empty()) && lines) draw_panel(mode, lines, who); voices = !who.empty(); Sleep(f ? 50 : mode ? 250 : 500); }
+    for (;;) { const int mode = port_settings().counter; const u32 lines = present_height.load(); int (*const f)() = voice_shown; const int own = f ? f() : 0; if ((mode || own) && lines) draw_panel(mode, lines, own); signs = own != 0; Sleep(f ? 50 : mode ? 250 : 500); }
 }
 static std::atomic<bool> told{ false }; static void note(u64 now) { const u32 k = flip_n.load(std::memory_order_relaxed); flips[k % RING].store(now, std::memory_order_relaxed); flip_n.store(k + 1, std::memory_order_release); }
 void counter_shown(u64 at) { told = true; note(at); }
 void counter_present(Present& p) {
     if (!told) note(gcm_time_ns());
-    const int mode = port_settings().counter; if ((!mode && !voices_shown) || !present_height.load()) return;
-    if (!running.exchange(true)) std::thread(painter).detach(); if (!mode && !voices) return;
+    const int mode = port_settings().counter; if ((!mode && !voice_shown) || !present_height.load()) return;
+    if (!running.exchange(true)) std::thread(painter).detach(); if (!mode && !signs) return;
     static Image* img = nullptr; static u64 have = 0; static VkPipeline pipe = VK_NULL_HANDLE; static int shown_mode = 0;
     { std::lock_guard g(panel_lock);
       if (panel.serial != have && panel.w) {
