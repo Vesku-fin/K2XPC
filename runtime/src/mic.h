@@ -29,4 +29,4 @@ struct MicSource {                                                      // one t
     Found open(const std::string& id); bool is_open() const { return (bool)device; } void close() { device.reset(); } bool read(std::vector<float>& to, double* spoken = nullptr) { return device && device->read(to, spoken); } bool other() { return system && system->other(); }
     MicInfo now; private: std::unique_ptr<MicSystem> system; std::unique_ptr<MicDevice> device; }; // system: from the first open on
 // Tests: KZ_VOICE_TEST=file[;file..] (48 kHz, one channel, 32-bit float) are the microphones of this PC, spoken into without end; no real one is touched then.
-const std::vector<std::string>& mic_test_files();
+const std::vector<std::string>& mic_test_files(); extern std::atomic<bool> mic_dead; // mic_dead: they give nothing, and do not say that they are gone
