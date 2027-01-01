@@ -364,9 +364,11 @@ static bool edit_results(std::vector<u8>& d) {
 static bool edit_license(std::string& s) { const std::string keep = "gPlayerProfile:SetPolicyHash(gNet:GetUniverse():GetPolicyHash())" + nl; return replace_once(s, "gBrowser:GetTagByName(\"decline\"):SetSelected(true)", "gBrowser:GetTagByName(\"accept\"):SetSelected(true)")
     && replace_once(s, keep, keep + "ceTrace(\"PORTnK\"..gNet:GetUniverse():GetPolicy())" + nl) // edit_accepted
     && replace_once(s, "gBrowserContext:SetPageValue(\"popup.scriptname\", \"licensescript\")", "gBrowserContext:SetPageValue(\"popup.message\", \"" + T("YOU CAN ONLY PLAY ON THIS SERVER IF YOU ACCEPT. LEAVE WARZONE?") + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.scriptname\", \"licensescript\")"); }
+// A name of ours may be on one page only. The engine finds its menu items by name, and a page that opens takes items with its names over from the page before: with the rows of CUSTOM CONTROLS (pi3 ..) in the main menu and the same names here, going back
+// kept these rows alive below a list that was gone, and the next page with them could end the game (issue 201). tools/bench/menuwalk.py looks for such items.
 static bool edit_skirmish(std::string& s) {
     constexpr int ROW = 24, SPIN = 517, FIRST = 3, WEAPONS = 8, SHOWN = 16, ARMS = 12; const int extra = 108 + numbers_after(s, 107); int g = extra + 16, row = FIRST; /* extra and on: 16 to 31 bots. The engine looks for a tag's end from the tag with that number on: a number has to stand behind as many tags at least, so the sixteenth bot gets the first */ std::string list; // three rows of the page's own; WEAPONS stands after so many of ours
-    auto num = [](int v) { return std::to_string(v); }; auto item = [&](const std::string& label) { return " <_i name=\"pi" + num(row) + "\" c=\"RoundedBoxListItem\" p=\"," + num(row * ROW) + ",," + num(ROW) + "\" g=\"" + num(g) + "\" t=\"" + label + "\" /> "; };
+    auto num = [](int v) { return std::to_string(v); }; auto item = [&](const std::string& label) { return " <_i name=\"prule" + num(row) + "\" c=\"RoundedBoxListItem\" p=\"," + num(row * ROW) + ",," + num(ROW) + "\" g=\"" + num(g) + "\" t=\"" + label + "\" /> "; };
     auto between = [&](size_t from, const std::string& a, const std::string& b) { const size_t i = from == s.npos ? from : s.find(a, from), e = i == s.npos ? i : s.find(b, i + a.size()); return e == s.npos ? std::string() : s.substr(i + a.size(), e - i - a.size()); };
     for (int r = R_RANKS; r < R_COUNT; r++) {
         const Rule& u = rules[r]; std::string label = u.label[0] == '=' ? between(s.find("prefix = \"" + std::string(u.label + 1) + "\""), "name = \"", "\"") : T(u.label); if (const size_t et = label.find(" et "); page_lang == LANG_FR && label.size() > 25 && et != label.npos) label.replace(et, 4, " & "); /* else it touches its value */ if (label.empty() || label.find_first_of("<>\\") != label.npos) { kz_log("port menu: Skirmish has no name for %s", u.id); return false; }
@@ -445,6 +447,12 @@ static bool edit_package(std::vector<u8>& d, const Page& what, size_t blanks) {
 }
 
 
+// Tests only, KZ_MENU_DUMP=DIR: the pages and packages before (.old) and after (.new), for tools/bench/menunames.py
+static void dump_menu([[maybe_unused]] std::string name, [[maybe_unused]] const char* end, [[maybe_unused]] const void* d, [[maybe_unused]] size_t n) {
+#ifndef K2XPC_GUI
+    if (const char* dir = getenv("KZ_MENU_DUMP")) { for (char& c : name) if (c == '/' || c == '\\') c = '+'; std::ofstream(std::filesystem::path(dir) / (name + end), std::ios::binary).write((const char*)d, (std::streamsize)n); }
+#endif
+}
 static bool edit_packages(std::vector<u8>& d, const Page& what, size_t blanks) { // every page of ours in this package; one that is not as expected stays the game's own
     bool any = false; for (auto& q : pages) if (*q.id && !strcmp(q.package, what.package)) { const bool ok = edit_package(d, q, any ? 0 : blanks); if (!ok) kz_log("port menu: the page %s stays as it is", q.id); any |= ok; } return any;
 }
@@ -775,7 +783,7 @@ static std::unique_ptr<ArchiveOverlay> build(const std::filesystem::path& file) 
         size_t q = all.find('\n', p); if (q == all.npos) q = all.size(); std::string name = all.substr(p, q - p); p = q + 1; while (!name.empty() && (name.back() == '\r' || !name.back())) name.pop_back();
         auto ends = [&](const std::string& e) { return name.size() >= e.size() && !_stricmp(name.c_str() + name.size() - e.size(), e.c_str()); /* the archive has some files under two spellings; the engine takes either */ }; const Page* what = nullptr; bool plain = false; auto look = [&](const Page& q) { if (ends(q.package) || ends(q.file)) { what = &q; plain = ends(q.file); } }; for (auto& q : pages) look(q); for (auto& q : match_pages) look(q); if (!what) continue; page_lang = text_lang_from(name);
         if (plain) { // the same page as a file of its own: the menu comes from there after it went online
-            u8* t = e + i * 30; std::vector<u8> pd; if (!load(t, pd)) continue; if (patched) as_updated(name, pd); std::string page((char*)pd.data(), pd.size()); if (!what->edit(page)) { kz_log("port menu: %s stays as it is", name.c_str()); skipped++; continue; } put_key(page); if (page.size() % 65536 > 65000) page.append(65536 - page.size() % 65536 + 256, ' '); put(t + 16, 4, blocks + added.size()); put(t + 20, 5, page.size()); put(t + 25, 5, v->size + v->tail.size()); store((const u8*)page.data(), page.size(), [&](u32 n) { added.push_back((u16)n); }); files++; continue; }
+            u8* t = e + i * 30; std::vector<u8> pd; if (!load(t, pd)) continue; if (patched) as_updated(name, pd); std::string page((char*)pd.data(), pd.size()); dump_menu(name, ".old", pd.data(), pd.size()); if (!what->edit(page)) { kz_log("port menu: %s stays as it is", name.c_str()); skipped++; continue; } put_key(page); dump_menu(name, ".new", page.data(), page.size()); if (page.size() % 65536 > 65000) page.append(65536 - page.size() % 65536 + 256, ' '); put(t + 16, 4, blocks + added.size()); put(t + 20, 5, page.size()); put(t + 25, 5, v->size + v->tail.size()); store((const u8*)page.data(), page.size(), [&](u32 n) { added.push_back((u16)n); }); files++; continue; }
         u8* t = e + i * 30; u32 b = (u32)be(t + 16, 4); auto it = done.find(b); if (it != done.end()) { memcpy(t + 16, it->second.data(), 14); changed++; continue; } // the archive names the same data twice
         u64 size = be(t + 20, 5); if (!load(t, d)) { kz_log("port menu: cannot unpack %s", name.c_str()); skipped++; continue; } as_updated(name, d); const auto original = d; const bool in_match = !strcmp(what->package, "CachedJspIngameMP.core"), in_menu = !strcmp(what->package, "CachedJspMainMenu.core"); // `what` is the last of its pages
         auto change = [&](size_t blanks) { if (!edit_packages(d, *what, blanks)) return false; if (in_match && !edit_start(d)) kz_log("port menu: a match with bots does not start by itself in %s", name.c_str());
@@ -784,7 +792,7 @@ static std::unique_ptr<ArchiveOverlay> build(const std::filesystem::path& file) 
         // The last block is stored with 11 bytes round it and has to stay below 64 KB. Otherwise blanks at the end of the page take it into another one.
         if (ok && d.size() % 65536 > 65000) { const size_t blanks = 65536 - d.size() % 65536 + 256; d = original; ok = change(blanks); }
         if (!ok) { kz_log("port menu: %s stays as it is", name.c_str()); skipped++; continue; } if (error_page && !edit_inside(d, "kin-preparsed_menu_misc_networkerror", edit_error)) kz_log("port menu: the error page in %s stays as it is", name.c_str()); if (in_match && !edit_results(d)) kz_log("port menu: the pages of a result in %s do not say why it does not count", name.c_str()); if (in_match && !edit_titles(d)) kz_log("port menu: the pages of a match in %s do not all say whether it is ranked", name.c_str());
-        if (name.find("English") != name.npos) kz_log("port menu: %s %zu -> %zu bytes", name.c_str(), original.size(), d.size());
+        if (name.find("English") != name.npos) kz_log("port menu: %s %zu -> %zu bytes", name.c_str(), original.size(), d.size()); dump_menu(name, ".old", original.data(), original.size()); dump_menu(name, ".new", d.data(), d.size());
         // The sizes of its blocks take the place of the old ones, or new places at the end when there is one block more.
         const bool more = (d.size() + 65535) / 65536 != (size + 65535) / 65536; u32 to = b;
         u64 at = v->size + v->tail.size();

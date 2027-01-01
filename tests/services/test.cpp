@@ -343,12 +343,12 @@ static void test_cheats_online() {
     playing(0); cheats_play(); CHECK(ld32(P(p + 0x54)) == 1); playing(2); cheats_online(); CHECK(!ld32(P(p + 0x54)), "taken back before the match runs"); CHECK(gfx_now(GFX_GOD) == 1 && gfx_now(GFX_AMMO) == 2 && gfx_now(GFX_GRENADES) == 1, "the player's settings stay"); playing(0); cheats_play(); CHECK(ld32(P(p + 0x54)) == 1, "back in the campaign");
     const u32 blast = zero(0x200); on(GFX_GOD, 2); // NO HIT EFFECTS
     for (u32 what : { 0u, 2u }) { playing(what); cheats_play(); CHECK(ld32(P(p + 0x54)) == (what ? 0u : 2u), "%u: hits do nothing", what); st32(P(blast + 364), 7); guest(0x38EEA8, blast); CHECK(ld32(P(blast + 364)) == (what ? 7u : ~0u), "%u: an explosion shakes the picture", what); }
-    // AIM ASSIST and GYRO AIMING are off online too: the pages say OFF, a press changes nothing, and what the player chose is back afterwards
+    // AIM ASSIST is off online too: the page says OFF, a press changes nothing, and what the player chose is back afterwards. GYRO AIMING works online
     playing(0); if (!aim_assist_now()) kbm_row_press(ROW_ASSIST); on(GFX_GYRO, 2);
     for (u32 what = 0; what <= 5; what++) {
-        const bool works = what == 0 || what == 5; playing(what); CHECK(aim_assist_now() == works, "%u: aim assist", what); CHECK(gyro_now() == (works ? 2 : 0), "%u: gyro", what); CHECK(gfx_now(GFX_GYRO) == 2, "the setting stays");
-        if (!works) { CHECK(kbm_row_value(ROW_ASSIST) == tr("OFF") && gfx_value(GFX_GYRO) == tr("OFF"), "%u: the pages", what); kbm_row_press(ROW_ASSIST); gfx_step(GFX_GYRO, 1); } }
-    playing(2); kbm_row_press(ROW_RESET); gfx_step(GFX_INPUT, 1); CHECK(gfx_now(GFX_INPUT) == 1); playing(0); CHECK(aim_assist_now(), "SET TO DEFAULT online"); CHECK(!gyro_now() && gfx_value(GFX_GYRO) == tr("OFF"), "the original's input has no gyro"); gfx_step(GFX_INPUT, 1); CHECK(!gfx_now(GFX_INPUT) && gyro_now() == 2, "and INPUT DELAY online");
+        const bool works = what == 0 || what == 5; playing(what); CHECK(aim_assist_now() == works, "%u: aim assist", what); CHECK(gyro_now() == 2 && gfx_value(GFX_GYRO) != tr("OFF"), "%u: gyro", what);
+        if (!works) { CHECK(kbm_row_value(ROW_ASSIST) == tr("OFF"), "%u: the page", what); kbm_row_press(ROW_ASSIST); } }
+    playing(2); kbm_row_press(ROW_RESET); gfx_step(GFX_INPUT, 1); CHECK(gfx_now(GFX_INPUT) == 1); playing(0); CHECK(aim_assist_now(), "SET TO DEFAULT online"); CHECK(!gyro_now() && gfx_value(GFX_GYRO) == tr("OFF"), "the original's input has no gyro"); playing(2); gfx_step(GFX_GYRO, 1); CHECK(!gfx_now(GFX_INPUT) && gyro_now() == 1, "switched on in a match with others"); gfx_step(GFX_GYRO, 1); CHECK(gyro_now() == 2); playing(0);
     kbm_row_press(ROW_RESET); CHECK(!aim_assist_now(), "in the campaign it is one of the settings"); kbm_row_press(ROW_ASSIST); gfx_step(GFX_INPUT, 1); CHECK(!gfx_now(GFX_GYRO), "there it switches the gyro off"); gfx_step(GFX_GYRO, 1); CHECK(!gfx_now(GFX_INPUT) && gyro_now() == 1); on(GFX_GYRO, 2);
     playing(0); CHECK(aim_assist_now() && gyro_now() == 2, "both are back"); kbm_row_press(ROW_ASSIST); on(GFX_GYRO, 0);
     st32(P(p + 0x54), 0); playing(2); cheats_play(); on(GFX_AMMO, 0); on(GFX_GRENADES, 0); on(GFX_GOD, 0); on(GFX_CROSSHAIR, 0); st32(P(PROFILE), was_profile); st32(P(STATE), was_state);

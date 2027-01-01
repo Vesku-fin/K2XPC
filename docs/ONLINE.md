@@ -292,8 +292,8 @@ Ports are the server's: universe 10071, sign-in 10075, lobby 10078, matches 1007
   read address 0 and closed. `game_fixes.cpp` (0x4B1118) leaves that step out when there is no party. Seen once in play; checked by calling the function without a party.
 - The page MODIFIERS (PC_SETTINGS.md) has no effect online: `net_online` in `net.cpp` says whether the game is signed in at a server or in a match
   with others. The campaign and SKIRMISH keep them.
-- AIM ASSIST (keyboard and mouse) and GYRO AIMING are off online by the same test (`aim_assist_now`, `gyro_now` in `kbm.cpp`), on Windows, Linux and the Deck.
-  Their rows say OFF there and do not change; what the player has set stays for the campaign and SKIRMISH, also after SET TO DEFAULT or another INPUT DELAY online. A controller keeps the aim assist of the PS3 game.
+- AIM ASSIST (keyboard and mouse) is off online by the same test (`aim_assist_now` in `kbm.cpp`), on Windows, Linux and the Deck.
+  Its row says OFF there and does not change; what the player has set stays for the campaign and SKIRMISH, also after SET TO DEFAULT. GYRO AIMING works online since 1 January 2027 (the user's wish). A controller keeps the aim assist of the PS3 game.
 - SKIRMISH with RANKS AND UNLOCKS and a server keep points, ribbons and wins in the same place of the profile, and after a sign-in the server's page writes its own there and saves. `career.cpp` lends the place out: online it has the server's,
   otherwise SKIRMISH's, and the save has SKIRMISH's at any time. So neither adds to the other.
 

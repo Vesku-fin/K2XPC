@@ -1,5 +1,17 @@
 # Status (2026-12-14)
 
+## After 1.3.1: issues 201 and 208, HDR AUTO, gyro online (1 January 2027, installed on the PC and the Deck the same day, not released)
+
+K2XPC.exe only, players rebuild nothing.
+- **Issue 201, crash while setting up SKIRMISH**: our bug since 1.1.1. The rows of SKIRMISH had the same names (`pi3` ..) as those of CUSTOM CONTROLS in the main menu; the engine hands items with the same name on to the next page, so going back left rows below a list
+  that was gone, and opening SKIRMISH again read freed memory. The rows are `prule<n>` now. `tools/bench/menuwalk.py` (every item's parents after each step): 1.3.1 crashed in 3 of 3 runs with the player's call stack, now 90 steps twice, no broken item.
+  `tools/bench/menunames.py`: in no menu and language do two pages share a name of ours, except `botnr15` (SKIRMISH and CREATE GAME, never one after the other).
+- **Issue 208, GAMMA CORRECTION did nothing**: PC_SETTINGS.md. Grabs of the window agree with the formula to 0.1 to 0.7 of 255; the saved value counts after a restart; with SATURATION and HDR too. At the middle the frame is copied as before.
+- **HDR HIGHLIGHTS AUTO**: at most twice white instead of five times, as in K3XPC (its issue 76). HDR.md.
+- **GYRO AIMING works online**; AIM ASSIST of the mouse and MODIFIERS stay off there.
+- Installed: before in build/snapshots/pc-before-201-208 and deck-before-201-208; players' files the same before and after; the Skirmish page tried with copies of both finished programs, a match only looked at on the Deck (60 fps).
+- renderer 537, services 36,434, text 230 and pad 707 checks, 0 failed; Windows and Linux build. Not tried: gyro in a real match with others, an AUTO screen brighter than twice white, the voice tests (voice is unchanged).
+
 ## 1.3.0 (31 December 2026)
 
 Issues 184, 185 (guard), 187, 188, 189, 191, 192. **Players build the game code again once** (184).

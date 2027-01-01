@@ -137,9 +137,8 @@ HLE(cellRtcFormatRfc2822LocalTime) { // (text[32], tick*): "Fri, 27 Feb 2009 13:
 HLE(cellRtcGetDayOfWeek) { s32 y = (s32)A32(0), m = (s32)A32(1), d = (s32)A32(2); if (y < 1 || m < 1 || m > 12 || d < 1 || d > 31) RET(0x80010602); static const int k[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }; if (m < 3) y--; RET((y + y / 4 - y / 100 + y / 400 + k[m - 1] + d) % 7); }
 
 // ---- brightness setting: the game passes 0.8 to 1.2 from its slider (0xA47BA0)
-static std::atomic<float> gamma_value{ 1.0f };
-float video_gamma() { return gamma_value; }
-HLE(cellVideoOutSetGamma) { float g = (float)ctx.f[1].d; if (A32(0) || !(g >= 0.8f && g <= 1.2f)) RET(0x8002B222); gamma_value = g; kz_log("display gamma %.2f", g); RET(OK); }
+extern std::atomic<float> kz_display_gamma; // gpu/saturation.cpp
+HLE(cellVideoOutSetGamma) { float g = (float)ctx.f[1].d; if (A32(0) || !(g >= 0.8f && g <= 1.2f)) RET(0x8002B222); kz_display_gamma = g; kz_log("display gamma %.2f", g); RET(OK); }
 
 namespace rsx { extern bool (*kz_window_close)(); }             // gpu/vk.cpp
 static const bool close_hook = [] { rsx::kz_window_close = sysutil_request_exit; return true; }();

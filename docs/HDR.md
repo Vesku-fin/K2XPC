@@ -1,6 +1,6 @@
 # HDR (25 December 2026)
 
-PC SETTINGS > DISPLAY: **HDR** (OFF on a first start), **HDR BRIGHTNESS** (white in nits; AUTO: the "SDR content brightness" of that screen in Windows, 203 on Linux), **HDR HIGHLIGHTS** (the brightest light in nits; AUTO: what the screen says it can, at most five times white). NOT AVAILABLE: switched on, but the screen shows no HDR now (Windows' own HDR switch is off, or it has none); the picture is then as without.
+PC SETTINGS > DISPLAY: **HDR** (OFF on a first start), **HDR BRIGHTNESS** (white in nits; AUTO: the "SDR content brightness" of that screen in Windows, 203 on Linux), **HDR HIGHLIGHTS** (the brightest light in nits; AUTO: what the screen says it can, at most twice white; until 1.3.1 five times, which made white surfaces in strong light shine like lamps, as in K3XPC's issue 76). NOT AVAILABLE: switched on, but the screen shows no HDR now (Windows' own HDR switch is off, or it has none); the picture is then as without.
 
 ## What there is to show
 

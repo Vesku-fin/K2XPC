@@ -38,6 +38,11 @@ Tests: `KZ_SET_LIVE=FILE` (not in the package's exe) applies lines like `lod 50`
 
 Three rows on DISPLAY after SATURATION: `GFX_HDR`, `GFX_HDR_WHITE`, `GFX_HDR_PEAK` (`hdr`, `hdr_white`, `hdr_peak` in port_settings.txt; 0: AUTO). HDR.md. The list is as high as its rows, but at most 13, what the panel holds; then it scrolls.
 
+## The game's own GAMMA CORRECTION (1 January 2027, issue 208)
+OPTIONS > DISPLAY > GAMMA CORRECTION did nothing until 1.3.1: the value (`cellVideoOutSetGamma`, 0.8 brightest to 1.2 darkest, 1 on a first start) was kept and never used. Now the finished picture, menus and films too, is raised to that power
+where it goes to the screen (`gpu/saturation.cpp`, `saturation.frag`, `hdr.frag`). At 1 the frame is copied as before, no extra work; else it is drawn, which costs what SATURATION costs. The game sends the saved value again at every start.
+Tests: `KZ_GAMMA=0.8`, a line `gamma 80` in the file of `KZ_SET_LIVE`; `tools/bench/brightness.py` compares with the formula. The game's own shots (`KZ_SHOT`) are taken before this step and do not show it.
+
 ## SATURATION (24 December 2026)
 On DISPLAY, below FPS COUNTER (`saturation`): 0 to 200 % on a slider in steps of 5; 100 % (ORIGINAL) is the game's own picture and the default. It works at once on everything the game shows, menus, films and loading screens too; the FPS counter and trophy pop-ups are drawn on top, unchanged.
 At 100 % the frame is copied to the screen exactly as before, no extra work. At any other value `gpu/saturation.cpp` lets it be drawn with `glsl/saturation.frag` in the place of that copy: the brightness (BT.709) stays, the distance from grey is multiplied; a colour the screen cannot show is taken only as far as it goes, so hue and brightness do not change.
