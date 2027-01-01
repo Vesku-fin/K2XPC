@@ -18,7 +18,7 @@ struct MicDevice { virtual ~MicDevice() = default; virtual bool read(std::vector
 // ---- the part of a system
 struct MicSystem { MicSystem(); ~MicSystem(); bool other(); struct Own; std::unique_ptr<Own> own; }; // one in each thread that opens microphones, for as long as it does. other: true once after the system's default one has changed
 std::vector<MicInfo> mic_system_all();                                  // those that can be used now, the default one first. Records nothing
-std::unique_ptr<MicDevice> mic_system_open(const MicInfo& m, bool& refused); // null: it cannot be opened; refused: because the system does not let us
+std::unique_ptr<MicDevice> mic_system_open(const MicInfo& m, bool any, bool& refused); // any: the player has chosen none, m is the system's default one; null: it cannot be opened; refused: because the system does not let us
 extern const char* const mic_system_refused;                            // what the player reads then, in the game
 void mic_system_play(const std::vector<float>& x, const std::atomic<bool>& end); // 48 kHz, one channel, to the default speakers, until all of it was heard or end is set. In a thread with a MicSystem
 

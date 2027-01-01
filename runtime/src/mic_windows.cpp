@@ -33,6 +33,7 @@ MicSystem::~MicSystem() { if (own->watching) own->all->UnregisterEndpointNotific
 bool MicSystem::other() { return own->watch.other.exchange(false); }
 
 std::vector<MicInfo> mic_system_all() {
+    const struct Here { bool com = CoInitializeEx(nullptr, COINIT_MULTITHREADED) >= 0; ~Here() { if (com) CoUninitialize(); } } here; // the page that opens no microphone asks from a thread that has no COM yet
     std::vector<MicInfo> v; MicCom<IMMDeviceEnumerator> e; MicCom<IMMDevice> d; MicCom<IMMDeviceCollection> c; if (enumerator(e) < 0) return v; if (e->GetDefaultAudioEndpoint(eCapture, eConsole, d.put()) >= 0) v.push_back(info_of(d.p));
     UINT n = 0; if (e->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, c.put()) >= 0) c->GetCount(&n); for (UINT k = 0; k < n; k++) if (c->Item(k, d.put()) >= 0) { const MicInfo m = info_of(d.p); if (v.empty() || m.id != v[0].id) v.push_back(m); } return v; }
 
@@ -40,7 +41,7 @@ struct WindowsMic final : MicDevice {
     MicCom<IAudioClient> client; MicCom<IAudioCaptureClient> capture; ~WindowsMic() override { if (client.p) client->Stop(); capture.reset(); }
     bool read(std::vector<float>& to) override {
         for (;;) { UINT32 n; if (capture->GetNextPacketSize(&n) < 0) return false; if (!n) return true; BYTE* d; DWORD fl; if (capture->GetBuffer(&d, &n, &fl, nullptr, nullptr) < 0) return false; const size_t at = to.size(); to.resize(at + n); if (!(fl & AUDCLNT_BUFFERFLAGS_SILENT)) memcpy(&to[at], d, n * 4); capture->ReleaseBuffer(n); } } };
-std::unique_ptr<MicDevice> mic_system_open(const MicInfo& m, bool& refused) {
+std::unique_ptr<MicDevice> mic_system_open(const MicInfo& m, bool, bool& refused) {
     MicCom<IMMDeviceEnumerator> e; MicCom<IMMDevice> d; HRESULT r = enumerator(e); std::wstring w(m.id.size() + 1, 0); MultiByteToWideChar(CP_UTF8, 0, m.id.c_str(), -1, w.data(), (int)w.size()); auto o = std::make_unique<WindowsMic>(); WAVEFORMATEX f;
     if (r >= 0) r = e->GetDevice(w.c_str(), d.put()); if (r >= 0) r = d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)o->client.put()); if (r >= 0) r = o->client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, format(f, 1), nullptr);
     if (r >= 0) r = o->client->GetService(__uuidof(IAudioCaptureClient), (void**)o->capture.put()); if (r >= 0) r = o->client->Start(); if (r >= 0) return o;
