@@ -86,28 +86,34 @@ static std::atomic<u32> sent_packets, got_packets, lost_packets, late_packets, t
 static bool pass_on(const std::vector<PeerWho>& to, u8 kind, u16 number, const u8* d, int n) { std::string m(SOUND.data(), 4); m += (char)kind; m += (char)(number >> 8); m += (char)number; m.append((const char*)d, (size_t)n); return peers_pass(to, m); }
 enum { NOBODY = 0, NEAR_BY = 1, BY_RADIO = 2 };                         // for whom a piece of sound is
 namespace { struct Air { // what goes out. One thread
-    std::unique_ptr<VoiceGate> gate; struct Piece { int whom = NOBODY; double since = -1; }; std::array<Piece, VoiceGate::AHEAD * VoiceGate::STEP / FRAME> late{}; int whom = NOBODY, on_air = NOBODY; u64 since = 0, sure = 0, asked = 0; /* since: nobody but `whom` was meant from then on, for certain; sure: since then somebody has looked all the time */ bool was_up = true, held = false, cut = false; int open = NOBODY; /* who was told that the key is down */ u16 number = 0; std::vector<PeerWho> to;
+    std::unique_ptr<VoiceGate> gate; struct Piece { int whom = NOBODY; double since = -1; }; std::array<Piece, VoiceGate::AHEAD * VoiceGate::STEP / FRAME> late{}; int whom = NOBODY, on_air = NOBODY; u64 since = 0, sure = 0, asked = 0; /* since: nobody but `whom` was meant from then on, for certain; sure: since then somebody has looked all the time */ bool was_up = true, held = false, cut = false; int side = -1; u32 in = 0; int open = NOBODY; /* who was told that the key is down */ u16 number = 0; std::vector<PeerWho> to;
     static Encoder& enc() { static Encoder e; return e; }
     void send(const float* x, u8 kind) { u8 d[PACKET]; const int n = opus_encode_float(enc().e, x, FRAME, d, sizeof d); number++; if (n > 0 && !to.empty() && pass_on(to, kind, number, d, n)) sent_packets++; }
     void end(bool pause = false) { // those who heard the last piece get silence, marked as the end; and the encoder forgets, because each packet also holds a copy of the piece before it
         if (on_air || (open && !pause)) silence((u8)((open == BY_RADIO ? RADIO_VOICE : NEAR_VOICE) | LAST | (pause ? HELD : 0))); on_air = NOBODY; if (!pause) open = NOBODY; }
-    void silence(u8 kind) { static const float none[FRAME]{}; send(none, kind); opus_encoder_ctl(enc().e, OPUS_RESET_STATE); }
+    void silence(u8 kind) { static const float none[FRAME]{}; opus_encoder_ctl(enc().e, OPUS_RESET_STATE); send(none, kind); opus_encoder_ctl(enc().e, OPUS_RESET_STATE); }
     void stop() { quiet(); gate.reset(); held = false; talking = 0; } // the microphone closes
     void frame(const float* x, int for_whom, double begun = -1) { // 20 ms from the microphone, for whom they are, and when they began at the earliest. What leaves the gate is as old as the gate is slow, and goes to those for whom it was when it was spoken
         if (!enc().e) return; if (!gate) gate = std::make_unique<VoiceGate>(); float y[FRAME], sound = 0; for (int k = 0; k < FRAME; k += VoiceGate::STEP) sound = std::max(sound, (*gate)(x + k, y + k)); // also when it is for nobody: it learns the room
         int now = late[0].whom; for (size_t i = 0; i + 1 < late.size(); i++) late[i] = late[i + 1]; late.back() = { for_whom, begun };
-        bool up; { std::lock_guard g(lock); up = me.up; } if (was_up && !up && held) cut = true; was_up = up; if (up || !now) cut = false; // shot: the voice breaks off. Who lies wounded can press again and call; after a respawn a held key goes on
-        if (cut) now = NOBODY; held = now; talking = now; if (now) talked++; if ((on_air && (now != on_air || sound <= 0)) || (open && now != open)) end(now && now == open);
+        held = now; talking = now; if (now) talked++; if ((on_air && (now != on_air || sound <= 0)) || (open && now != open)) end(now && now == open);
         if (now && !open) { open = now; to = receivers(now == BY_RADIO); if (sound <= 0) silence((u8)((now == BY_RADIO ? RADIO_VOICE : NEAR_VOICE) | LAST | HELD)); } if (!now || sound <= 0) return;
         to = receivers(now == BY_RADIO); send(y, now == BY_RADIO ? RADIO_VOICE : NEAR_VOICE); on_air = now; }
     void quiet() { if (enc().e) end(); late.fill({}); whom = NOBODY; asked = 0; }
+    // For whom the key is, after a look at the player. What is still on its way through the gate was said to the old side, or in the match before, or before the shot: it goes to nobody
+    int look(int for_whom) {
+        bool up; int s; { std::lock_guard g(lock); up = me.up; s = me.side; } const u32 e = epoch; if (s != side || e != in) { if (in) quiet(); side = s; in = e; }
+        if (was_up && !up && (for_whom || held)) cut = true, quiet(); was_up = up; if (up || !for_whom) cut = false; return cut ? (int)NOBODY : for_whom; } // shot: the voice breaks off. Who lies wounded can press again and call; after a respawn a held key goes on
     // All that has come. The buttons are looked at every few milliseconds, and sound comes later than it was spoken, sometimes much later. So a piece is for somebody only if the button was certainly held already when the piece began:
-    // LATE is as long as a microphone takes at most; if nobody looked for GAP, the button may have been let go meanwhile. held: for so long it was already held when that was first known
-    static constexpr u64 LATE = 40, GAP = 80;
-    void take(std::vector<float>& x, int now_whom, u64 now, u64 held_for = 0) {
+    // spoken says when that was, if the system does (Windows). Nothing counts as younger than EARLY, whatever it says; where it says nothing (Linux), sound can be as old as UNSURE. If nobody looked for GAP, the button may have been let go meanwhile. held: for so long it was already held when that was first known
+    static constexpr u64 EARLY = 40, UNSURE = 150, GAP = 80;
+    void take(std::vector<float>& x, int now_whom, u64 now, u64 held_for = 0, double spoken = -1, u64 looked = ~0ull) { // looked: when the button was looked at, if that was before now. What was said later waits in x for the next look
+        if (spoken >= 0 && (spoken > (double)now + 20 || spoken < (double)now - 500)) { static bool told = false; if (!told) { told = true; kz_log("voice: the microphone's clock is %.0f ms off, so it is not used", spoken - (double)now); } spoken = -1; } // some drivers' clocks are wrong: as if there were none
+        now_whom = look(now_whom);
+        const double last = spoken < 0 ? (double)now - (double)UNSURE : std::min(spoken, (double)now - (double)EARLY), youngest = spoken < 0 ? (double)now : spoken; // when it was said at the earliest, which counts when the key goes down, and at the latest, which counts when it is let go
         if (!asked || now - asked > GAP) { since = sure = now; whom = now_whom; } asked = now;
         if (now_whom != whom) { whom = now_whom; since = std::max(sure, now - std::min(now, held_for)); if (whom) for (Piece& p : late) if (!p.whom && p.since >= (double)since) p.whom = whom; }
-        size_t at = 0; for (; at + FRAME <= x.size(); at += FRAME) { const double begun = (double)now - (double)(x.size() - at) / 48 - (double)LATE; frame(&x[at], begun >= (double)since ? whom : NOBODY, begun); } x.erase(x.begin(), x.begin() + (ptrdiff_t)at); }
+        size_t at = 0; for (; at + FRAME <= x.size(); at += FRAME) { const double begun = last - (double)(x.size() - at) / 48; if (youngest - (double)(x.size() - at - FRAME) / 48 > (double)looked) break; frame(&x[at], begun >= (double)since ? whom : NOBODY, begun); } x.erase(x.begin(), x.begin() + (ptrdiff_t)at); if (x.size() > 48000) x.erase(x.begin(), x.end() - 24000); }
 }; }
 static Air air;
 
@@ -220,13 +226,17 @@ static void turn() { // it holds for this match at once, whether it can be kept 
 static std::atomic<u32> switches{ 0 };
 static void microphone_main() {
     VoiceBack back; unsigned rises[16]{}, was_back = 0, spent = 0, away = 0; std::vector<u32> pressed(KEY_COUNT); VoiceBack::Out b;
-    MicSource mic; std::vector<float> x; voice_buttons = true; u64 again = 0; std::string was; int told = -1; u32 key = 0; const bool always = speaks_alone();
+    struct Key { int key = 0; u32 n = 0; } keys[2]; u32 plays = 0; bool was_may = false, up_spent = false; // a key that was down before the player could talk (a menu, another window) is over until it is pressed anew, as a controller's button is. Not when only the game stands still for a moment
+    MicSource mic; double spoken = -1; std::vector<float> x; voice_buttons = true; u64 again = 0; std::string was; int told = -1; u32 key = 0; const bool always = speaks_alone();
     for (bool in = false;;) {
         Sleep(in ? 5 : 20); if (const u32 k = switches; k != key) { key = k; turn(); }
         bool with, body; { std::lock_guard g(lock); in = match(); with = in && !others.empty(); body = me.has_place; } const bool front = testing() || kbm_front(), may = front && kbm_listening(); voice_takes_up = with && on && body && may && pad_up_free(); // may: this window is in front, and the game takes the player's controls, no menu
+        const u64 looked = voice_pad_ms(); const u32 play = kbm_plays(); const bool anew = play != plays; plays = play; /* a menu came and went since the last look */ bool key_down[2]; for (int i = 0; i < 2; i++) { const int act = i ? A_RADIO : A_TALK, k = kbm_binding(act); const u32 n = kbm_presses(k); if (!in || !front || anew || kbm_menu() || k != keys[i].key) keys[i] = { k, n }; key_down[i] = may && n != keys[i].n && kbm_holds(act); }
+        bool up = voice_up_held.ask(voice_pad_ms()); if (!may || anew) up_spent |= up; up_spent &= up; up &= !up_spent; /* the d-pad's: the same */
+        if ((was_may && !may) || anew) air.quiet(); was_may = may; // also what is still on its way through the gate
         pad_back_wanted = in && chosen.used; if (pad_back_wanted) { // the Deck's back buttons, and what goes down at the same time
             const u64 t = ms(); for (int i = 0; i < 16; i++) if (const unsigned n = pad_rises[i]; n != rises[i]) { rises[i] = n; back.rose(i, t); } for (int k = 1; k < KEY_COUNT; k++) if (const u32 n = kbm_presses(k); n != pressed[(size_t)k]) { pressed[(size_t)k] = n; back.rose(100 + k, t); }
-            const unsigned now = pad_back.ask(voice_pad_ms()); if (now & ~was_back) kbm_pad_used(); was_back = now; if (!may) spent |= now; spent &= now; /* held into a menu: over until it is let go */ if (!front) away |= now; away &= now; b = back.tick(front ? now & ~away : 0, t); if (b.held & (int)spent) b.held = 0; if (b.toggled) turn(); if (b.taken) { kz_log("voice: Steam uses %s for something else", b.taken == 1 ? "R4" : "L4"); rsx::notice_online(filled(tr("STEAM USES {KEY} FOR SOMETHING ELSE: NOT FOR VOICE CHAT"), "{KEY}", b.taken == 1 ? "R4" : "L4").c_str()); }
+            const unsigned now = pad_back.ask(voice_pad_ms()); if (now & ~was_back) kbm_pad_used(); was_back = now; if (!may || anew) spent |= now; spent &= now; /* held into a menu: over until it is let go */ if (!front) away |= now; away &= now; b = back.tick(front ? now & ~away : 0, t); if (b.held & (int)spent) b.held = 0; if (b.toggled) turn(); if (b.taken) { kz_log("voice: Steam uses %s for something else", b.taken == 1 ? "R4" : "L4"); rsx::notice_online(filled(tr("STEAM USES {KEY} FOR SOMETHING ELSE: NOT FOR VOICE CHAT"), "{KEY}", b.taken == 1 ? "R4" : "L4").c_str()); }
         } else b = {};
         static u64 last_with; const bool really = with; if (with) last_with = ms(); with = last_with && ms() - last_with < 4000; // while a match loads the others are gone for up to two seconds: one that is open stays open, but none is opened
         static bool was_in = false; if (static u64 at; in != was_in || ms() - at > 250) { was_in = in; at = ms(); tally(in); } // at once when a match begins: before the microphone is opened, which is counted
@@ -237,10 +247,10 @@ static void microphone_main() {
         if (!mic.is_open()) {
             if (!really || ms() < again) continue; const auto f = mic.open(chosen.mic); again = ms() + (f == MicSource::GONE ? 2000 : 5000); if (f != told) { if (f == MicSource::GONE) { kz_log("voice: the chosen microphone is not there: closed until it is"); rsx::notice_online(tr("YOUR MICROPHONE IS GONE: NOBODY HEARS YOU. PLUG IT IN, OR CHOOSE ANOTHER ONE IN THE LAUNCHER")); was.clear(); } const bool back_again = told == MicSource::GONE; told = f; if (back_again && mic.is_open()) was = "?"; if (f == MicSource::REFUSED) rsx::notice_online(tr(mic_system_refused)); if (f == MicSource::NONE) rsx::notice_online(tr("NO MICROPHONE FOUND. YOU STILL HEAR THE OTHERS")); }
             if (!mic.is_open()) continue; { std::lock_guard g(tally_lock); opened++; } kz_log("voice: microphone \"%s\"", mic.now.name.c_str()); if (!was.empty() && was != mic.now.id) rsx::notice_online((tr("MICROPHONE") + (": " + mic.now.name)).c_str()); was = mic.now.id; }
-        if (!mic.read(x)) { air.stop(); mic.close(); x.clear(); again = ms() + 500; continue; }
-        const u64 now = voice_pad_ms(); const bool up = voice_up_held.ask(now) && may; if (b.both) { air.quiet(); air.take(x, NOBODY, now); continue; } // both back buttons: nothing goes out
-        const int hand = always ? NEAR_BY : !may ? NOBODY : kbm_holds(A_RADIO) ? BY_RADIO : kbm_holds(A_TALK) ? NEAR_BY : NOBODY, pad = b.held == 2 ? BY_RADIO : b.held == 1 || up ? NEAR_BY : NOBODY;
-        air.take(x, hand ? hand : pad, now, hand ? 0 : b.held ? VoiceBack::JUDGE : VoiceUp::HOLD); // a controller's button is known to talk only after 80 or 300 ms: what was said since it went down counts
+        if (!mic.read(x, &spoken)) { air.stop(); mic.close(); x.clear(); again = ms() + 500; continue; }
+        const u64 now = voice_pad_ms(); if (b.both) { air.quiet(); air.take(x, NOBODY, now); continue; } // both back buttons: nothing goes out
+        const int hand = always ? NEAR_BY : key_down[1] ? BY_RADIO : key_down[0] ? NEAR_BY : NOBODY, pad = b.held == 2 ? BY_RADIO : b.held == 1 || up ? NEAR_BY : NOBODY;
+        air.take(x, hand ? hand : pad, now, hand ? 0 : b.held ? VoiceBack::JUDGE : VoiceUp::HOLD, spoken, looked); // a controller's button is known to talk only after 80 or 300 ms: what was said since it went down counts
     }
 }
 static void begin() { static std::once_flag o; std::call_once(o, [] { std::thread(microphone_main).detach(); }); }

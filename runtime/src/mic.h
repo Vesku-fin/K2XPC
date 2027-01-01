@@ -13,7 +13,7 @@ VoiceSettings voice_settings_read(const std::filesystem::path& user);
 bool voice_settings_change(const std::filesystem::path& user, const std::function<void(VoiceSettings&)>& f, VoiceSettings* now = nullptr); // reads, changes and writes them, one at a time, through a new file; now: as they are then, also when that fails. False: not kept. OFF is kept even where nothing can be written, if the old file can at least be deleted
 
 struct MicInfo { std::string id, name; };                               // UTF-8
-struct MicDevice { virtual ~MicDevice() = default; virtual bool read(std::vector<float>& to) = 0; }; // an open one, 48 kHz, one channel. read: adds what has come since, without waiting; false: it is gone
+struct MicDevice { virtual ~MicDevice() = default; virtual bool read(std::vector<float>& to, double* spoken = nullptr) = 0; }; // an open one, 48 kHz, one channel. read: adds what has come since, without waiting; false: it is gone. spoken: when the last of it was, in milliseconds of the steady clock; -1 when the system does not say, and left alone when nothing came. With it, what came before a gap is thrown away, as its time is not known any more
 
 // ---- the part of a system
 struct MicSystem { MicSystem(); ~MicSystem(); bool other(); struct Own; std::unique_ptr<Own> own; }; // one in each thread that opens microphones, for as long as it does. other: true once after the system's default one has changed
@@ -26,7 +26,7 @@ void mic_system_play(const std::vector<float>& x, const std::atomic<bool>& end);
 std::vector<MicInfo> mic_all();
 struct MicSource {                                                      // one thread
     enum Found { NONE, REFUSED, GONE, OK_ };                            // GONE: the chosen one is not there, and no other is opened in its place. Only who has chosen none gets the default one
-    Found open(const std::string& id); bool is_open() const { return (bool)device; } void close() { device.reset(); } bool read(std::vector<float>& to) { return device && device->read(to); } bool other() { return system && system->other(); }
+    Found open(const std::string& id); bool is_open() const { return (bool)device; } void close() { device.reset(); } bool read(std::vector<float>& to, double* spoken = nullptr) { return device && device->read(to, spoken); } bool other() { return system && system->other(); }
     MicInfo now; private: std::unique_ptr<MicSystem> system; std::unique_ptr<MicDevice> device; }; // system: from the first open on
 // Tests: KZ_VOICE_TEST=file[;file..] (48 kHz, one channel, 32-bit float) are the microphones of this PC, spoken into without end; no real one is touched then.
 const std::vector<std::string>& mic_test_files();

@@ -25,7 +25,7 @@ namespace { // no other file has anything to do with them: kbm.cpp has a Way of 
 struct Way { int id; std::string name; };
 struct Peer { std::string name; bool ours = false; Features can; u16 theirs = 0, has = 0; u64 due = 0, wait = 0, second = 0; int in_second = 0; }; // theirs: the id of the list we have from it; has: the id of ours it has
 }
-static std::mutex lock; static std::map<int, Peer> peers; static Features mine; static u16 my_id = 0; 
+static std::mutex lock; static std::map<int, Peer> peers; static Features mine; static u16 my_id = 0;
 static std::atomic<bool> offers{ false }; // something has been offered since the program began: from then on the others are greeted, also to say that it is over
 constexpr PeerMessage GREETING{ 'k', 'X', 'p', 1 }; static std::vector<std::pair<PeerMessage, void (*)(const PeerWho&, const unsigned char*, int)>> listeners;
 void peers_listen(PeerMessage kind, void (*heard)(const PeerWho&, const unsigned char*, int)) { listeners.push_back({ kind, heard }); }

@@ -41,7 +41,7 @@ static bool take(SDL_AudioStream* s, std::vector<float>& to, size_t& got) { // f
     for (got = 0;;) { const int n = SDL_GetAudioStreamAvailable(s) / 4; if (n < 0) return false; if (!n) return true; const size_t at = to.size(); to.resize(at + (size_t)n); const int r = SDL_GetAudioStreamData(s, &to[at], n * 4); to.resize(at + (size_t)std::max(0, r / 4)); if (r <= 0) return !r; got += (size_t)r / 4; } }
 struct LinuxMic final : MicDevice {
     SDL_AudioStream* s = nullptr; SDL_AudioDeviceID d = 0; std::string twins; /* the name of both, when it is SDL's default */ Uint64 looked = 0, last = 0; std::vector<float> begun; ~LinuxMic() override { if (s) close_aside(s, d, SDL_GetTicks() - last > 500); }
-    bool read(std::vector<float>& to) override {
+    bool read(std::vector<float>& to, double* spoken) override { if (spoken) *spoken = -1; /* SDL does not say when it was */
         to.insert(to.end(), begun.begin(), begun.end()); begun.clear(); const Uint64 t = SDL_GetTicks(); if (t - looked >= 500) { looked = t; if (twins.empty() ? !there(d) : !of_name(twins)) return false; }
         size_t got; const bool ok = take(s, to, got); if (got) last = t; if (ok && t - last < 3000) return true; if (twins.empty()) { std::lock_guard g(lock); stopped.insert(d); } return false; } }; // three seconds without a sound, not even silence: it is no longer connected
 std::unique_ptr<MicDevice> mic_system_open(const MicInfo& m, bool, bool& refused) {
