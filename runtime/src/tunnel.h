@@ -31,6 +31,7 @@ bool tunnel_tcp(Tunnel* t, uintptr_t game, uint16_t port, void* to);
 bool tunnel_udp(Tunnel* t, uintptr_t game, uint16_t port, void* to);
 extern unsigned tunnel_rest_ms;                                                                     // a tunnel that the game has not used for this long ends its connection, its threads and its sockets, until the game wants it again
 extern unsigned tunnel_idle_ms;                                                                     // at most 64 ports of the server have a way at a time; with more, one that was silent for this long gives its up
+bool tunnel_ready(Tunnel* t);                                                                      // datagrams go to the server now: there is a connection for them, and it is not one that only looks alive
 bool tunnel_interrupted(Tunnel* t);                                                                // nothing came from the server for a while, less than a minute ago, and now it answers again
 Tunnel* tunnel_from(uint16_t local, bool tcp, uint16_t& port);                                     // whose local port that is, and which port of the server it stands for; null: none of these
 

@@ -136,7 +136,9 @@ static float ldf(u32 a) { u32 v = ld32(P(a)); float f; memcpy(&f, &v, 4); return
 static void stf(u32 a, float f) { u32 v; memcpy(&v, &f, 4); st32(P(a), v); }
 static bool game_listens() { u32 top = ld32(P(MODES + 0x234)) - 4 + ld32(P(MODES + 0x230)) * 4; return mem_ok(top) && ld32(P(top)) == ld32(P(GAME)); } // the engine's own test: is the game, and not a menu, on top
 struct Joy { bool was_on = false, crouch_key = false; int want = -1, tries = 0; u64 again = 0; u64 push = 0; u32 at = 0; u64 used = 0; u32 st[A_COUNT]{}, fn[FN]{}, seen[KEY_COUNT]{}; s64 round = 0, side = 0; u64 wheel_since = 0; int wheel = 0; bool pad_low = false; u32 pad_crouch = 0; /* CUSTOM CONTROLS, CROUCH: TOGGLE */ PadShare share; u64 asked = 0; double mx = 0, my = 0, dx = 0, dy = 0, spin = 0; };
-static u32 wheel_seen[2]; static Joy joys[4]; static std::atomic<u64> last_tick; static std::atomic<bool> up_free{ false }; bool pad_up_free() { return up_free; } bool kbm_listening() { return now_ms() - last_tick < 200; } bool kbm_holds(int act) { const int k = bound[act]; return k && held[k] && now_ms() - last_tick < 200; }
+static u32 wheel_seen[2]; static Joy joys[4]; static std::atomic<u64> last_tick; static std::atomic<bool> up_free{ false }; bool pad_up_free() { return up_free; } static std::atomic<u32> plays{ 0 }; static std::atomic<bool> menu{ true }; // as the game's thread saw it at its last tick: nobody else looks into the stack, which changes under their hands
+u32 kbm_plays() { return plays; } bool kbm_menu() { return menu; } bool kbm_listening() { return !menu && now_ms() - last_tick < 200; }
+bool kbm_holds(int act) { const int k = bound[act]; return k && held[k] && kbm_listening(); }
 static Joy* joy(u32 at) { for (auto& j : joys) if (j.at == at) return &j; return nullptr; }
 static u32 step(u32 was, bool down) { // as in sub_80578
     u32 n = (down ? 1u : 0u) | ((was & 1) != (u32)down ? 2u : 0u); if (was & 4 && n & 1) n = (n | 4) & ~3u; return n;
@@ -180,7 +182,7 @@ HOOK(000819E8) { // (joystick, port)
     const u32 at = (u32)ctx.r[3]; orig_000819E8(ctx, base); if (static const bool online = getenv("KZ_NET") != nullptr; online) { peers_tick(); voice_tick(); if (voice_buttons) if (static u64 next; now_ms() >= next) { next = now_ms() + 1000; PadLayout l; bool free = pad_custom() || pad_game_layout(l); for (int f = 0; f < FN && free; f++) free = f == 3 || f == 19 || f == 22 || f == 46 || (pad_custom() ? pad_button(f) : l.button[f]) != PB_UP; up_free = free; } }
     // the sniper zoom, the way, a voice function without use, up in lists
     Joy* j = joy(at); if (!j) { j = &joys[0]; for (auto& k : joys) if (k.used < j->used) j = &k; *j = {}; j->at = at; for (int k = 0; k < KEY_COUNT; k++) j->seen[k] = presses[k]; const Way w = hand(); j->mx = w.x; j->my = w.y; }
-    const bool on = game_listens(); j->used = now_ms(); pad_tick(j, at, on); if (on) { last_tick = j->used; cheats_play(); }
+    const bool on = game_listens(); j->used = now_ms(); pad_tick(j, at, on); { static bool was = false; if (on && !was) plays++; was = on; } menu = !on; if (on) { last_tick = j->used; cheats_play(); }
     auto [x, y] = hand(); if (int k = bound[A_FIRE]; k && on && presses[k] != j->seen[k]) { x = shot_x; y = shot_y; } // a shot goes where the player aimed when pressing; the rest of the way counts for the next tick
     j->dx = on ? x - j->mx : 0; j->dy = on ? y - j->my : 0; j->mx = x; j->my = y; { const s64 c = circled, l = sided; j->spin = on ? (c - j->round) / 1000. + (l - j->side) * .0004 * mouse_speed : 0; j->round = c; j->side = l; } // radians
     bool down[A_COUNT]{};

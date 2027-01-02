@@ -21,6 +21,8 @@ struct VoiceKeys { int talk, radio; bool f7; }; VoiceKeys kbm_kept_voice(const s
 bool kbm_voice_f7();                                                   // the same in the game
 bool kbm_active();                                                     // the keyboard or the mouse was used last, not a controller
 bool kbm_listening();                                                  // the game, not a menu, takes the player's controls now, whatever device is in use. Any thread
+u32 kbm_plays();                                                       // goes up whenever the game takes the player's controls again, after a menu or anything else. Any thread
+bool kbm_menu();                                                       // a menu, not the game, was on top at the last tick. Any thread
 bool kbm_front();                                                      // this window has the keyboard. Any thread
 bool pad_up_free();                                                    // the d-pad's up has nothing in the player's layout that is held (voice_pad.h). Any thread
 bool kbm_cut_scene();                                                  // the game plays a cut scene now (it asks whether its skip button is down, not fire), whatever device is in use; not while the player lies wounded
