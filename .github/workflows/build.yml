@@ -1,0 +1,47 @@
+name: Build K2XPC.exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'runtime/**'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC and clang-cl
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          winget install --id KhronosGroup.VulkanSDK --exact --silent --accept-package-agreements --accept-source-agreements
+          $sdk = (Get-ChildItem "C:\VulkanSDK" | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          echo "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Create dummy generated dirs for runtime-only build
+        shell: bash
+        run: |
+          mkdir -p generated/ppu generated/spu
+          echo "int dummy_ppu = 0;" > generated/ppu/ppu_dummy.cpp
+          printf 'add_library(kz_spu OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/ppu_dummy.cpp)\n' > generated/spu/CMakeLists.txt
+          cp generated/ppu/ppu_dummy.cpp generated/spu/ppu_dummy.cpp
+      - name: Configure and build K2XPC.exe
+        shell: bash
+        run: |
+          export PATH="/c/Program Files/Microsoft Visual Studio/18/Enterprise/VC/Tools/Llvm/x64/bin:/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin:$PATH"
+          SDK_PATH=$(cygpath -m "$VULKAN_SDK")
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_FLAGS="-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" -DK2XPC_PACKAGE=ON -DVULKAN_SDK="$SDK_PATH"
+          cmake --build build --target kz2
+      - name: Upload K2XPC.exe and K2XPC.lib
+        uses: actions/upload-artifact@v4
+        with:
+          name: K2XPC-modded
+          path: |
+            build/K2XPC.exe
+            build/K2XPC.lib
