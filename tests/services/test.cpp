@@ -355,6 +355,18 @@ static void test_cheats_online() {
 }
 
 // The points of SKIRMISH and those of a server have one place in the profile: each gets it at its time, and the save always has SKIRMISH's
+static void test_custom_fov() { // CUSTOM FOV: off every angle is the console's and the three sliders stay where they are; on they count
+    const fs::path file = fs_user_root() / "port_settings.txt"; std::string had; { std::ifstream f(file, std::ios::binary); had.assign(std::istreambuf_iterator<char>(f), {}); } const bool was_there = fs::exists(file);
+    struct A { int fov, weapon, aim; bool operator==(const A&) const = default; }; auto angles = [] { const PortSettings p = port_settings(); return A{ p.fov, p.weapon_fov, p.aim_fov }; };
+    auto load = [&](const char* text) { if (!gfx_now(GFX_CUSTOM_FOV)) gfx_step(GFX_CUSTOM_FOV, 1); gfx_default(); gfx_step(GFX_CUSTOM_FOV, 1); std::ofstream(file) << text; port_settings_load(); }; // from a first start's values
+    CHECK(!gfx_now(GFX_CUSTOM_FOV) && angles() == (A{ 80, 60, 70 }), "off on a first start"); gfx_slider(GFX_FOV, 1); gfx_step(GFX_AIM_FOV, 1); gfx_step(GFX_WEAPON_FOV, -1); CHECK(gfx_now(GFX_FOV) == 80 && gfx_now(GFX_AIM_FOV) == 70 && gfx_now(GFX_WEAPON_FOV) == 60, "off nothing moves");
+    gfx_step(GFX_CUSTOM_FOV, 1); CHECK(gfx_now(GFX_CUSTOM_FOV) == 1 && angles() == (A{ 80, 60, 70 }), "switching it on changes nothing by itself"); gfx_slider(GFX_FOV, 1); gfx_slider(GFX_WEAPON_FOV, 0); gfx_step(GFX_AIM_FOV, 1); CHECK(angles() == (A{ 140, 30, 71 })); gfx_step(GFX_FOV, 1); gfx_step(GFX_WEAPON_FOV, -1); CHECK(angles() == (A{ 140, 30, 71 }), "the ends");
+    gfx_slider(GFX_AIM_FOV, 1); CHECK(port_settings().aim_fov == 120 && gfx_slider(GFX_AIM_FOV) == 1); gfx_slider(GFX_FOV, 0); CHECK(port_settings().fov == 50); for (int r = GFX_FOV; r <= GFX_AIM_FOV; r++) CHECK(gfx_is_slider(r) && gfx_slider_steps(r) == 90); gfx_slider(GFX_FOV, 1 / 3.f); CHECK(gfx_value(GFX_FOV).starts_with("80 ("), "%s", gfx_value(GFX_FOV).c_str());
+    gfx_slider(GFX_FOV, 1); gfx_step(GFX_CUSTOM_FOV, 1); CHECK(angles() == (A{ 80, 60, 70 }) && gfx_now(GFX_FOV) == 140 && std::fabs(gfx_slider(GFX_FOV) - 1 / 3.f) < 1e-5f, "off: the console's, shown too, and the own angles are kept"); gfx_default(); CHECK(gfx_now(GFX_FOV) == 140, "nothing to put back");
+    { std::ifstream f(file); const std::string all((std::istreambuf_iterator<char>(f)), {}); CHECK(all.find("custom_fov 0\nfov 140\nweapon_fov 30\naim_fov 120\n") != all.npos, "kept in the file"); } gfx_step(GFX_CUSTOM_FOV, 1); CHECK(angles() == (A{ 140, 30, 120 })); gfx_default(); CHECK(gfx_now(GFX_CUSTOM_FOV) && angles() == (A{ 80, 60, 70 }));
+    load("fov 110\nweapon_fov 70\naim_fov 70\n"); CHECK(gfx_now(GFX_CUSTOM_FOV) == 1 && angles() == (A{ 110, 70, 70 }), "a file from before: what was chosen stays"); load("fov 80\nweapon_fov 60\naim_fov 70\n"); CHECK(!gfx_now(GFX_CUSTOM_FOV), "nothing was chosen"); load("custom_fov 0\nfov 110\n"); CHECK(!gfx_now(GFX_CUSTOM_FOV) && angles() == (A{ 80, 60, 70 }), "switched off stays off");
+    load(""); std::error_code ec; if (was_there) std::ofstream(file, std::ios::binary) << had; else fs::remove(file, ec);
+}
 static void test_career() {
     const u32 PROFILE = 0x11B0780, was = ld32(P(PROFILE)), p = 0x0F100000, SCORE = 0xA54, WINS = 0xACC; mem_commit(p, 0x10000); memset(P(p), 0, 0x6000); st32(P(PROFILE), p); std::error_code ec; std::filesystem::remove(fs_user_root() / "career_online.bin", ec); std::vector<u8> out, d(0x5AEC, 7);
     auto have = [&](u32 score, u32 wins) { return ld32(P(p + SCORE)) == score && ld32(P(p + WINS)) == wins; }; auto put = [&](u32 score, u32 wins) { st32(P(p + SCORE), score); st32(P(p + WINS), wins); }; auto saved = [&](u32 score) { out.clear(); return career_clean("PROFILE.DAT", 0, d.data(), 0x5AEC, out) && ld32(&out[SCORE - 0x24]) == score && out[SCORE - 0x25] == 7 && out[0xAD0 - 0x24] == 7; };
@@ -367,7 +379,7 @@ static void test_career() {
 static const char* only;
 #include "test_net.cpp"
 static PPU_FUNC(everything) {
-    struct { const char* name; void (*fn)(); } tests[] = { NET_TESTS { "store", test_store }, { "savedata", test_savedata }, { "cheats", test_cheats }, { "cheats_online", test_cheats_online }, { "career", test_career }, { "mix", test_mix }, { "clock", test_clock }, { "ring", test_ring }, { "ac3", test_ac3 }, { "video", test_video }, { "trophies", test_trophies }, { "system", test_system }, { "keys", [] { test_keys(checks, failures, fs_user_root()); } }, { "fibers", test_fibers } };
+    struct { const char* name; void (*fn)(); } tests[] = { NET_TESTS { "store", test_store }, { "savedata", test_savedata }, { "cheats", test_cheats }, { "cheats_online", test_cheats_online }, { "career", test_career }, { "custom_fov", test_custom_fov }, { "mix", test_mix }, { "clock", test_clock }, { "ring", test_ring }, { "ac3", test_ac3 }, { "video", test_video }, { "trophies", test_trophies }, { "system", test_system }, { "keys", [] { test_keys(checks, failures, fs_user_root()); } }, { "fibers", test_fibers } };
     for (auto& t : tests) { if (only && strcmp(only, t.name)) continue; int before = failures; double a = seconds(); printf("%s\n", t.name); t.fn(); printf("  %s, %.1f s\n", failures == before ? "ok" : "FAILED", seconds() - a); }
     printf("%d checks, %d failed\n", checks.load(), failures.load()); fflush(stdout); TerminateProcess(GetCurrentProcess(), failures ? 1 : 0); ctx.r[3] = 0;
 }

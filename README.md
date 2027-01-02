@@ -16,7 +16,7 @@ The whole campaign has been played through on K2XPC, from the first mission to t
 > K2XPC contains nothing of the game: no code, no data, no pictures, no sound. You need your own copy of Killzone 2 and its
 > updates. K2XPC never decrypts anything.
 
-**[Download K2XPC 1.3.2](../../releases/latest)** · **[How to set it up (video)](https://youtu.be/cZdSGMUft-o)** · **[Showcase (video)](https://www.youtube.com/watch?v=HRAVSuuN7tU)**
+**[Download K2XPC 1.3.3](../../releases/latest)** · **[How to set it up (video)](https://youtu.be/cZdSGMUft-o)** · **[Showcase (video)](https://www.youtube.com/watch?v=HRAVSuuN7tU)**
 
 ---
 
@@ -125,7 +125,8 @@ Since 1.3.0 that is up to 39 % more than before, thanks to the speed work of [@A
 - Character detail: 100 % to 300 %, soldiers keep their detailed models farther away.
 - Saturation: 0 % to 200 %, 100 % is the original picture.
 - HDR for HDR screens, with its own brightness and highlights. Off by default.
-- Field of view, weapon field of view and aiming field of view, also at mounted guns and in the exoskeleton.
+- CUSTOM FOV: off, the game keeps its own field of view. On, three sliders: field of view 50 to 140, weapon and aiming field
+  of view 30 to 120, also at mounted guns and in the exoskeleton.
 - An FPS counter, simple or detailed (1 % low, longest frame, frame graph), drawn in the style of the game's menus.
 
 ## Controls
@@ -269,7 +270,7 @@ What K2XPC can't do, or hasn't been tested with. Some of this may change, but no
 
 ## Setup on Windows
 
-1. Download **K2XPC 1.3.2** from [Releases](../../releases/latest) and unzip it somewhere you can write to (not Program Files).
+1. Download **K2XPC 1.3.3** from [Releases](../../releases/latest) and unzip it somewhere you can write to (not Program Files).
 2. Put the game, update 1.29 and update 1.28's data in the folder **UPDATE AND GAME DATA HERE**, in folders of any name.
    A decrypted .iso of the disc can go in as it is. The text file in that folder shows an example. Your decrypted DLC files can go in there too.
 3. Start **K2XPC.exe**. It checks the folder, then **BUILD GAME CODE** builds the game for your PC, once.
@@ -298,7 +299,7 @@ SteamOS's own service, gives the clock back when you stop playing, and can be sw
 
 ## Source code
 
-The source of K2XPC is in this repository, and comes with each release (*K2XPC-source-1.3.2.zip*). It is built locally with
+The source of K2XPC is in this repository, and comes with each release (*K2XPC-source-1.3.3.zip*). It is built locally with
 CMake, Ninja and clang-cl; see [docs/BUILD.md](docs/BUILD.md), and [docs/STEAMDECK.md](docs/STEAMDECK.md) for Linux. The game itself is never part of it.
 
 ---

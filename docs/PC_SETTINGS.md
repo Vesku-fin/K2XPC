@@ -172,6 +172,9 @@ Since the evening of 30 December 2026 mounted guns and exoskeletons follow too (
 zoomed in 30; The Cruiser's anti-air gun 90. FIELD OF VIEW counts for the plain views, WEAPON FOV for the exoskeleton's cockpit (a machine gun is drawn with the world's angle), AIMING FOV for a gun's zoom; an exoskeleton's zoom keeps its power as a telescopic sight. The angles are set when a gun is first drawn,
 before anyone gets on: set later, the view went to 80 on the way there and jumped. A saved game brings along the angle that was chosen when it was made; the chosen one is put in its place as soon as the level runs (before, only the first aiming did that).
 
+CUSTOM FOV (1 January 2027, `custom_fov`, off on a first start): off, `port_settings()` gives the console's 80, 60 and 70 whatever is stored, and the three sliders and SET FOV TO DEFAULT are grey and skipped (`gfx_locked`, `ceTrace("PORTf")`); the chosen angles stay in the file.
+On, the sliders count in whole degrees: FIELD OF VIEW 50 to 140, WEAPON FOV and AIMING FOV 30 to 120. A settings file from before, with an angle that is not the console's and no `custom_fov` line, starts with it on, so nobody's view changes with an update. Looked at on foot at both ends, in 16:9 and 32:9.
+
 ## Aspect ratio
 16:9 has 640x360, 854x480 and 960x540 below the console's size since 23 December 2026 (RENDERER.md, "Below 1280x720"); the other shapes begin at 720 lines or more.
 

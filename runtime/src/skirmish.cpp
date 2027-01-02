@@ -102,8 +102,17 @@ static void guns_known(PPUContext& ctx, u8* base) { // before anybody is given h
         memcpy(P(text), "sta3_lmg", 9); call(0x18708, name, text); st32(P(bullets + 0x6C), ld32(P(name))); kz_log("skirmish: the bots know the M224-A1 now"); } // (the old text belongs to the level's data and is not given back)
     ctx = keep;
 }
+// The voices for a hit and a death (msg_hit, msg_death) are found by a number in the soldier's data: +3B4 his own, +3B8 the one to take when that is missing. Two of the seven ISA soldiers sound like the Helghast medic (138) through it,
+// on the console too (GitHub issue 213): the medic has that number for his own, where 140 is the ISA medic's, which only the scout uses; and the plain soldier (136) has it for the other, of which the engine takes whichever it meets first.
+static void isa_voices(PPUContext& ctx, u8* base) { // before the soldier is made: he takes both numbers then
+    static constexpr struct { const char* name; u32 own, other, now_own, now_other; } all[] = { { "ISA_Online_Medical", 138, 136, 140, 136 }, { "ISA_Online", 136, 138, 136, 136 } }; static const u32 text = svc_alloc(32, 16);
+    const PPUContext keep = ctx; Calls call(ctx, base); const u32 name = call.frame + 112;
+    for (auto& v : all) { memcpy(P(text), v.name, strlen(v.name) + 1); call(0x18708, name, text); const u32 r = call(0x672BE8, 0xEE80BC, name); call(0x10BC8, name);
+        if (heap(r) && ld32(P(r)) == 0xF7F684 && ld32(P(r + 0x3B4)) == v.own && ld32(P(r + 0x3B8)) == v.other) { st32(P(r + 0x3B4), v.now_own); st32(P(r + 0x3B8), v.now_other); kz_log("skirmish: %s has an ISA voice now", v.name); } }
+    ctx = keep;
+}
 static void fighter(PPUContext& ctx, u8* base) {
-    const u32 self = (u32)ctx.r[3]; const bool enters = ld32(P(self + 152)) == 1 && ld32(P(self + 268)) == 1 && offline_bots(); const u32 list = enters ? badge_list(ctx, base) : 0;
+    const u32 self = (u32)ctx.r[3]; const bool comes = ld32(P(self + 152)) == 1 && ld32(P(self + 268)) == 1, enters = comes && offline_bots(); if (comes) isa_voices(ctx, base); const u32 list = enters ? badge_list(ctx, base) : 0;
     if (!list) { fighter_orig(ctx, base); return; } guns_known(ctx, base);
     if (P(self + 97)[0]) { AsOnline rule(weapons_out(list)); fighter_orig(ctx, base);
 #ifndef K2XPC_GUI

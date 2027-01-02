@@ -151,6 +151,12 @@ static std::atomic<u64> skip_asked_ms{ 0 }, fire_asked_ms{ 0 }, x_prompt_ms{ 0 }
 // 4 down, 8 getting up after being revived; it asks "is he down" as state & 6; 1 throughout a cut scene). GitHub issue 59: down in a match ran at CUTSCENE FRAME RATE.
 static std::atomic<u64> down_ms{ 0 }; // when the soldier was last not alive and well
 static bool cut_scene() { const u64 t = GetTickCount64(); return t - skip_asked_ms < 300 && t - fire_asked_ms > 300; }
+// At a mounted gun the soldier's own controls do not run: nothing asks for function 12 then, also not once the player lies beside it, and its state (+5C4) stays 1. So no key respawned, only a controller's X, which the prompt reads
+// itself (GitHub issue 214). Here the body is looked at in every tick of the joystick: who lies wounded has no health (+E0 > +18). Its table tells whether it is still a body.
+static std::atomic<u32> body_seen{ 0 }, body_table{ 0 }; static bool mapped(u32 a);
+static bool body_lies() {
+    const u32 b = body_seen; if (!b || !mapped(b) || ld32(P(b)) != body_table) return false; const u32 s = ld32(P(b + 0x5C4)), h = ld32(P(b + 0xE0));
+    const bool lies = s == 2 || s == 4 || (mapped(h) && mapped(h + 0x18) && ldf(h + 0x18) <= 0); if (lies || s == 8) down_ms = GetTickCount64(); return lies; }
 static bool soldier_down() { return GetTickCount64() - down_ms < 700; } // longer than the 300 ms above, so that neither getting up nor leaving the body looks like a cut scene for a moment
 bool kbm_cut_scene() { return cut_scene() && !soldier_down(); }
 
@@ -187,7 +193,7 @@ HOOK(000819E8) { // (joystick, port)
     j->dx = on ? x - j->mx : 0; j->dy = on ? y - j->my : 0; j->mx = x; j->my = y; { const s64 c = circled, l = sided; j->spin = on ? (c - j->round) / 1000. + (l - j->side) * .0004 * mouse_speed : 0; j->round = c; j->side = l; } // radians
     bool down[A_COUNT]{};
     for (int a = 0; a < A_COUNT; a++) { int k = bound[a]; if (!k) continue; bool d = held[k]; u32 n = presses[k]; if (k >= KEY_WHEEL_UP) d = n != j->seen[k] && !(j->st[a] & 1); else d |= n != j->seen[k]; down[a] = d && on; }
-    if (on) in_cut_scene = cut_scene(); else in_cut_scene = false; if (static bool was = false; in_cut_scene != was) { was = !was; kz_log("kbm: %s", !was ? "play" : soldier_down() ? "down (Enter respawns)" : "a cut scene (Enter skips it)"); }
+    { const bool lies = body_lies(); in_cut_scene = on && (lies || cut_scene()); } if (static bool was = false; in_cut_scene != was) { was = !was; kz_log("kbm: %s", !was ? "play" : soldier_down() ? "down (Enter respawns)" : "a cut scene (Enter skips it)"); }
 
     for (int k = 0; k < KEY_COUNT; k++) if (u32 n = presses[k]; n != j->seen[k]) { if (k >= KEY_WHEEL_UP && on && n - j->seen[k] < 8) { bool took = false; for (int a = 0; a < A_COUNT; a++) took |= bound[a] == k && down[a]; j->seen[k] += took; } else j->seen[k] = n; } // each notch of the wheel is a press of its own
     if (toggle_crouch) { // the engine crouches while the button is held: a press holds it until the next press. Sprinting or jumping lets it go; a pause keeps it
@@ -407,7 +413,7 @@ HOOK(00173E80) { // the soldier. +30C smooths the stick and bends it towards tar
     const u32 self = (u32)ctx.r[3], who = ld32(P(self + 0x10)); const bool direct = port_settings().direct_input, mouse = kbm_active() || direct; /* the counts steer, without the stick's smoothing: always for the mouse, for the controller when direct (stick_main) */ const u32 help = ld32(P(self + 0x30C)); if (mouse) st32(P(self + 0x30C), 0);
     if (give_item.exchange(0)) { PPU_FUNC(sub_00143630); static const u32 at = svc_alloc(64, 16); snprintf((char*)P(at), 64, "%s", give_name.c_str()); kz_log("test: giving %s", give_name.c_str()); PPUContext c = ctx; c.r[1] -= 0x200; c.r[3] = who; c.r[4] = at; c.f[1].d = 200; sub_00143630(c, base); }
     if (who != player_body) { crouch_latched = false; for (auto& j : joys) j.pad_low = false; } // another life or level
-    player_body = cheats_body = who; if (mem_ok(who)) cheats_heal(who); if (mem_ok(who) && ld32(P(who + 0x5C4)) != 1) down_ms = GetTickCount64(); me_x = ldf(who + 0xB0); me_y = ldf(who + 0xB4); me_z = ldf(who + 0xB8); me_dir = atan2f(ldf(who + 0x90), ldf(who + 0x94)) * 57.29578f;
+    player_body = cheats_body = who; if (mem_ok(who)) { cheats_heal(who); body_table = ld32(P(who)); } body_seen = mem_ok(who) ? who : 0; if (mem_ok(who) && ld32(P(who + 0x5C4)) != 1) down_ms = GetTickCount64(); me_x = ldf(who + 0xB0); me_y = ldf(who + 0xB4); me_z = ldf(who + 0xB8); me_dir = atan2f(ldf(who + 0x90), ldf(who + 0x94)) * 57.29578f;
     const double before = ldf(self + 0x78) * 57.29578; soldier_look = true; late.took = false; { const NoRise rise(mouse ? 0 : help); orig_00173E80(ctx, base); } soldier_look = false; aim_steady_end(); if (mouse && !ld32(P(self + 0x30C))) st32(P(self + 0x30C), help);
     // What the engine scales looking with: the zoom of the sights, and injuries. The weapon is asked only in a tick in which the engine itself went the way that reads the look input (late.took),
     // because on that way it asks the weapon the same. In other states (seen once, minutes into a mission) the object it holds is not a weapon whose table can be called: it read 3F000000.

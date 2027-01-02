@@ -273,3 +273,5 @@ PC SETTINGS > CONTROLLER, OFF at first. `runtime/src/pad_map.{h,cpp}` holds the 
 - `look_count`: what a count was worth in the tick that the engine has just turned by. The late view must add up with that and not with the zoom of the next tick, or it jumps while the sights go up and down.
 - Tests: `KZ_STICK_WHY=1` logs why the stick does not steer. `KZ_PAD_LIVE` keeps its last state while its file is being replaced.
 
+## Down at a mounted gun (issue 214, 1 January 2027)
+Who died at a mounted gun could not press Enter or Space any more: at the gun the soldier's own controls do not run, so the engine never asks for function 12 (respawn), and the soldier's state (+5C4) stays 1. `soldier_down()` and `cut_scene()` both missed it and the keys never became X. `body_lies()` in kbm.cpp looks at the body itself: wounded (state 2 or 4) or no health left (`+E0`, +18). Tried at the campaign's first machine gun with the keyboard, a scripted controller, and one with CUSTOM CONTROLS. A controller's X reached the game before as well.

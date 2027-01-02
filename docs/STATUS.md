@@ -1,6 +1,15 @@
 # Status (2026-12-14)
 
-## After 1.3.1: issues 201 and 208, HDR AUTO, gyro online (1 January 2027, installed on the PC and the Deck the same day, not released)
+## After 1.3.2: issues 213 and 214, CUSTOM FOV, voice chat pull request 211 (1 January 2027, installed on the PC and the Deck the same night, not released)
+
+The program only, players rebuild nothing.
+- **Issue 214, no keys after dying at a mounted gun**: our bug, keyboard only. INPUT.md, last part. Tried in the campaign with keyboard, controller and CUSTOM CONTROLS; not tried at a gun in Skirmish. The floating helmet of the same report is not looked at.
+- **Issue 213, ISA soldiers with Helghast voices in Skirmish**: a mistake in the game's own data. `ISA_Online_Medical` has voice 138 (the Helghast medic) instead of 140, and `ISA_Online` falls back to 138. `isa_voices()` in skirmish.cpp sets 140/136 and 136/136 before the first soldier is made, only when the old values stand there. Seen in memory in a match, not listened to.
+- **CUSTOM FOV**: PC_SETTINGS.md, Field of view.
+- **Pull request 211 (tin0-lin0)**: players are told apart by the match server's own numbers (mixed up before with three or more), a sign for the own microphone in place of the names, sound from before the key is never sent. Protocol 2: no voice between this and 1.3.1 or 1.3.2. Not tried with real people.
+- Tests: services 36,453, renderer 537, text 230, pad and voice: 0 failed. 720p without a limit, six turns each: 323 fps before, 324 now.
+
+## After 1.3.1: issues 201 and 208, HDR AUTO, gyro online (1 January 2027, installed on the PC and the Deck and released as 1.3.2 the same day)
 
 K2XPC.exe only, players rebuild nothing.
 - **Issue 201, crash while setting up SKIRMISH**: our bug since 1.1.1. The rows of SKIRMISH had the same names (`pi3` ..) as those of CUSTOM CONTROLS in the main menu; the engine hands items with the same name on to the next page, so going back left rows below a list
