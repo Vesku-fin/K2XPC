@@ -19,7 +19,9 @@
 #include "port_text.h"
 #include "services.h"
 #include "sysutil.h"
+#include <kz/game_link.h>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -643,6 +645,32 @@ HOOK(00685D70) { // anything that moves gets its matrix for this frame: +B0, fro
 static void ride_turned(u32 self, double by) { // a tick of a mounted gun: how much of what was asked did it do? Less when zoomed in, none at its end
     auto& r = ride_tilt; if (self != r.self || now_ms() - r.tick > 50) return; const Joy* j = player_joy(); if (!j) return; std::lock_guard g(late_lock); const double asked = j->dy * vlate.ky * r.more, q = asked ? by / asked : 0; if (std::fabs(asked) > .1 && q > .02 && q < 5) { double lo, hi; ride_limits(r.who, lo, hi); const double at = ldf(self + 0x78) * 57.29578; if (at > lo + .01 && at < hi - .01) r.k = q; }
 }
+// The weapon in hand trails behind a turn and a step: two springs (+158 sideways, +15C up and down of the weapon's rep: +C what pushes, +10 where it is, +14 how fast), moved in every frame by 190CB0. 15D900 writes where they are into two
+// bones of the arms, before that, and the arms' pose is the blend of the last tick's pose and this one. So the weapon got (1 - a) of the spring at the last tick and a of it now: it went slowly at the start of a tick and twice as fast at its
+// end, 15 times a second, at any frame rate (issue 215, 1 January 2027). The pose has to get the same value in the whole tick: where the spring will be at the tick's end. The engine's own functions say it: 190CB0 for this frame, tried out and
+// taken back, and 3136C0, the spring, for the rest of the tick. What pushes stays for a tick, but the part from a change of walking speed (+160, +164) is there for one frame only. At each tick the weapon is where it always was.
+// The lean when stepping aside (+1F8 of the soldier as drawn, which goes to what the animation asks for at a fixed speed) had the same: it is moved by a whole tick at once, from where it was when the tick began.
+static PPUFunc *arms_posed_orig, *weapon_lag, *spring_moves, *rep_of;
+constexpr float TICK = 1 / 15.f;
+static void arms_leaned(PPUContext& ctx, u8* base, u32 rep, double dt) {
+    static struct { u32 rep = 0, from = 0, at = 0, ticks = 1; float a = 0; } l; const float a = std::clamp(ldf(rep + 0x68), 0.f, 1.f); const int passed = (int)std::lround(dt / TICK - (a - l.a));
+    if (rep != l.rep || ld32(P(rep + 0x1F8)) != l.at) { l = {}; l.rep = rep; l.from = ld32(P(rep + 0x1F8)); } else if (passed > 0) { l.from = l.at; l.ticks = (u32)std::min(passed, 3); }
+    l.a = a; st32(P(rep + 0x1F8), l.from); const auto f1 = ctx.f[1]; ctx.f[1].d = TICK * (float)l.ticks; arms_posed_orig(ctx, base); ctx.f[1] = f1; l.at = ld32(P(rep + 0x1F8));
+}
+static void arms_posed(PPUContext& ctx, u8* base) { // r3 the soldier as drawn, f1 the frame's length in seconds, r5 the arms' skeleton
+    const u32 rep = (u32)ctx.r[3], who = ld32(P(rep + 0x84)); const double dt = ctx.f[1].d; if (!who || who != player_body || !(dt > 0 && dt < .2)) { arms_posed_orig(ctx, base); return; }
+    const u32 weapon = weapon_lag && spring_moves && rep_of ? guest(ctx, base, sub_00135448, who) : 0, shown = mem_ok(weapon) ? guest(ctx, base, rep_of, weapon) : 0, set = mem_ok(shown) ? ld32(P(weapon + 0xC4)) : 0, lag = mem_ok(set) ? ld32(P(set + 0x120)) : 0;
+    u32 spring[2] = { 0, 0 }; if (mem_ok(lag)) for (int i = 0; i < 2; i++) if (spring[i] = ld32(P(shown + 0x158 + i * 4)); !mem_ok(spring[i])) spring[i] = 0;
+    if (!spring[0] && !spring[1]) { arms_leaned(ctx, base, rep, dt); return; }
+    static const u32 tmp = svc_alloc(64, 16); u32 was[2][3]{}, walk[2], end[2]{}; for (int i = 0; i < 2; i++) { walk[i] = ld32(P(shown + 0x160 + i * 4)); if (spring[i]) for (u32 k = 0; k < 3; k++) was[i][k] = ld32(P(spring[i] + 0xC + k * 4)); }
+    const u32 zoom = guest_virtual(ctx, base, weapon, 0x304); const float by = mapped(zoom) ? ldf(zoom + 0x40) : 1.f, rest = (1 - std::clamp(ldf(rep + 0x68), 0.f, 1.f)) * TICK; st64(P(tmp + 0x18), (u64)std::llround(dt * 1e6)); guest(ctx, base, weapon_lag, shown, tmp);
+    for (int i = 0; i < 2; i++) if (spring[i]) {
+        for (u32 k = 0; k < 6; k++) st32(P(tmp + 0x20 + k * 4), ld32(P(spring[i] + k * 4))); stf(tmp + 0x2C, ldf(tmp + 0x2C) - (ldf(shown + 0x160 + i * 4) - std::bit_cast<float>(walk[i])) / (float)dt * ldf(lag + 0x18 + i * 8) * by);
+        PPUContext c = ctx; c.r[1] -= 0x200; c.r[3] = tmp + 0x20; c.f[1].d = rest; if (rest > 1e-5f) spring_moves(c, base); end[i] = ld32(P(tmp + 0x30)); if (!std::isfinite(std::bit_cast<float>(end[i]))) end[i] = was[i][1];
+    }
+    for (int i = 0; i < 2; i++) { st32(P(shown + 0x160 + i * 4), walk[i]); if (spring[i]) { for (u32 k = 0; k < 3; k++) st32(P(spring[i] + 0xC + k * 4), was[i][k]); st32(P(spring[i] + 0x10), end[i]); } }
+    arms_leaned(ctx, base, rep, dt); for (int i = 0; i < 2; i++) if (spring[i]) st32(P(spring[i] + 0x10), was[i][1]);
+}
 HOOK(00101CC0) { // a mounted gun: the same help at +104
     const u32 self = (u32)ctx.r[3]; const bool mouse = kbm_active(); const u32 help = ld32(P(self + 0x104)); if (mouse) st32(P(self + 0x104), 0); { const NoRise rise(help); const double was = ldf(self + 0x78) * 57.29578; orig_00101CC0(ctx, base); ride_turned(self, ldf(self + 0x78) * 57.29578 - was); } if (mouse && !ld32(P(self + 0x104))) st32(P(self + 0x104), help);
 }
@@ -1199,6 +1227,7 @@ void kbm_init() {
     std::thread(stick_main).detach();
     steam_hid_start();
     auto hook = [](u32 a, PPUFunc* f) { kz_func_table[(a - kz_text_begin) / 4] = f; }; // functions the engine only calls through pointers
+    for (u32 i = 0; i < kz_func_count; i++) { const auto& e = kz_func_entries[i]; if (e.addr == 0x190CB0) weapon_lag = e.fn; else if (e.addr == 0x3136C0) spring_moves = e.fn; else if (e.addr == 0x6AF6B0) rep_of = e.fn; } if (!getenv("KZ_GUN_OLD")) { arms_posed_orig = kz_func_table[(0x15D900 - kz_text_begin) / 4]; hook(0x15D900, arms_posed); }
     hook(0x4776E8, entry_drawn); hook(0x49FD48, legend_drawn); hook(0x47E358, slider_drawn); widget_picture_orig = kz_func_table[(0x474578 - kz_text_begin) / 4]; hook(0x474578, widget_picture); hook(0x478BD8, label_drawn); hook(0x47BA48, image_drawn); hook(0x127368, valve_controller); hook(0xB12268, menu_buttons); spawn_map_orig = kz_func_table[(0x2DFAF8 - kz_text_begin) / 4]; hook(0x2DFAF8, spawn_map_drawn);
     { int n = 0; for (auto [a, f] : { std::pair<u32, PPUFunc*>{ 0x1774E0, aim_soldier }, { 0x1017E0, aim_mounted }, { 0x14DC88, aim_vehicle<2> }, { 0x1502C8, aim_vehicle<3> }, { 0x22C7E8, aim_exo }, { 0xBF250, tank_camera } }) { aim_orig[n++] = kz_func_table[(a - kz_text_begin) / 4]; hook(a, f); }
       const u32 a = 0x19AB7C; if (!kz_func_table[(a - kz_text_begin) / 4] && !kz_func_table[(a + 4 - kz_text_begin) / 4]) { hook(a, no_shape); hook(a + 4, no_time); aim_none = svc_alloc(16, 16); st32(P(aim_none), a); st32(P(aim_none + 8), a + 4); } } // inside a function, where none begins
